@@ -4,6 +4,11 @@ import com.redstat.plugin.capture.HandshakeCaptureListener;
 import com.redstat.plugin.capture.PlayerCaptureListener;
 import com.redstat.plugin.commands.RedstatCommand;
 import com.redstat.plugin.config.ConfigManager;
+import com.redstat.plugin.ingest.DiskBuffer;
+import com.redstat.plugin.ingest.IngestClient;
+import com.redstat.plugin.ingest.IngestSender;
+import com.redstat.plugin.ingest.JdkHttpTransport;
+import com.redstat.plugin.ingest.RetryPolicy;
 import com.redstat.plugin.logging.WarningLogger;
 import com.redstat.plugin.queue.EventQueue;
 import com.redstat.plugin.scheduler.Scheduler;
@@ -23,6 +28,9 @@ public final class RedstatPlugin extends JavaPlugin {
     private ConfigManager config;
     private WarningLogger warnings;
     private Scheduler scheduler;
+    private IngestClient ingestClient;
+    private DiskBuffer diskBuffer;
+    private IngestSender ingestSender;
 
     @Override
     public void onEnable() {
@@ -47,6 +55,26 @@ public final class RedstatPlugin extends JavaPlugin {
         HandshakeCaptureListener.register(this);
         // AGENT B: create the ingest client/batcher and register its timer via
         // scheduler().runTimerAsync(...) here.
+        RetryPolicy retry = new RetryPolicy(config.getMaxAttempts(), config.getBaseDelayMs());
+        ingestClient = new IngestClient(config.getBaseUrl(), config.getApiKey(),
+                new JdkHttpTransport(), retry, warnings);
+        diskBuffer = new DiskBuffer(config.getMaxSizeMb(), warnings);
+        ingestSender = new IngestSender(ingestClient, config, warnings, diskBuffer);
+        diskBuffer.reload();
+        long ticks = Math.max(1L, config.getFlushIntervalSeconds() * 20L);
+        scheduler.runTimerAsync(ingestSender, ticks, ticks);
+        scheduler.runAsync(() -> {
+            try {
+                IngestClient.ValidationResult result = ingestClient.validateKey();
+                if (!result.success() && !"network".equals(result.reason())
+                        && !"http_429".equals(result.reason())) {
+                    warnings.warn("ingest.validation", "API key validation failed ("
+                            + result.reason() + "); telemetry will be buffered locally");
+                }
+            } catch (Exception ignored) {
+                // Telemetry must never break the server.
+            }
+        });
         // AGENT C: register /redstat commands, permissions and the heartbeat timer here.
         getCommand("redstat").setExecutor(new RedstatCommand(config, scheduler, this));
         // 20 server ticks per second; clamp to >= 1 so the timer period stays valid.
@@ -59,6 +87,9 @@ public final class RedstatPlugin extends JavaPlugin {
     public void onDisable() {
         // Clean shutdown hook. Telemetry must never block or crash the server.
         // AGENT B: flush the last batch / close the HTTP client here (best effort).
+        if (ingestSender != null) {
+            ingestSender.drainToDiskBuffer();
+        }
         // AGENT C: the Scheduler abstraction intentionally exposes no task handle.
         // The heartbeat is a repeating global-region/Bukkit timer owned by the
         // scheduler, which stops with the plugin/server; there is nothing to cancel.
@@ -77,5 +108,20 @@ public final class RedstatPlugin extends JavaPlugin {
     /** Detected scheduler abstraction (never the Bukkit scheduler on Folia). */
     public Scheduler scheduler() {
         return scheduler;
+    }
+
+    /** Shared ingest client; {@link IngestClient#lastResult()} is safe for status output. */
+    public IngestClient ingestClient() {
+        return ingestClient;
+    }
+
+    /** Durable fallback buffer and its counters, for {@code /redstat status}. */
+    public DiskBuffer diskBuffer() {
+        return diskBuffer;
+    }
+
+    /** Scheduled sender (also usable for a best-effort manual flush). */
+    public IngestSender ingestSender() {
+        return ingestSender;
     }
 }
