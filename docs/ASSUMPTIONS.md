@@ -17,7 +17,16 @@
 
 ## Compatibility
 
-- Java 21 is the minimum and maximum target runtime.
+- Java 21 is the plugin's bytecode target (toolchain and `--release 21`); the
+  plugin itself requires nothing newer. Paper/Folia **server jars** for 26.x
+  require a Java 25 JVM to start, which is a server-runtime requirement, not a
+  plugin requirement — Java 21 bytecode runs on Java 25. Where no Java 25 runtime
+  is available for integration testing, those rows stay `untested` rather than
+  being marked passing.
+- PaperMC's API v2 is sunset (HTTP 410 as of 2026-11-23). The support matrix uses
+  the official replacement, the Fill v3 API (`https://fill.papermc.io/v3`), and
+  lists only versions/jars the API actually publishes; `1.21.2` is not published
+  and is therefore absent.
 - Folia detection is by presence of the Folia regionised-server class at enable
   time. Folia schedulers are invoked reflectively so the shaded jar compiles
   against Paper API only and has no hard Folia dependency. On Folia the Bukkit
