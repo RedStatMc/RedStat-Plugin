@@ -1,0 +1,114 @@
+package com.redstat.plugin.commands;
+
+import com.redstat.plugin.config.ConfigManager;
+import com.redstat.plugin.queue.EventQueue;
+import com.redstat.plugin.queue.HeartbeatQueue;
+import com.redstat.plugin.scheduler.Scheduler;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandExecutor;
+import org.bukkit.command.CommandSender;
+import org.bukkit.plugin.Plugin;
+
+import java.util.Locale;
+
+/**
+ * Implements {@code /redstat}. Every response is key-free: only the masked
+ * prefix from {@link ConfigManager#getMaskedApiKey()} is ever shown.
+ */
+public final class RedstatCommand implements CommandExecutor {
+
+    private static final String ADMIN = "redstat.admin";
+    private static final String USE = "redstat.use";
+    private static final String KEY_PATH = "api.key";
+
+    private final ConfigManager config;
+    private final Scheduler scheduler;
+    private final Plugin plugin;
+
+    public RedstatCommand(ConfigManager config, Scheduler scheduler, Plugin plugin) {
+        this.config = config;
+        this.scheduler = scheduler;
+        this.plugin = plugin;
+    }
+
+    @Override
+    public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        if (args == null || args.length == 0) {
+            usage(sender);
+            return true;
+        }
+
+        switch (args[0].toLowerCase(Locale.ROOT)) {
+            case "setkey" -> setKey(sender, args);
+            case "status" -> status(sender);
+            case "reload" -> reload(sender);
+            case "help" -> usage(sender);
+            default -> {
+                sender.sendMessage("Unknown subcommand: " + args[0]);
+                usage(sender);
+            }
+        }
+        return true;
+    }
+
+    private void setKey(CommandSender sender, String[] args) {
+        if (!sender.hasPermission(ADMIN)) {
+            sender.sendMessage("You need the " + ADMIN + " permission to change the API key.");
+            return;
+        }
+        if (args.length != 2 || args[1] == null || args[1].isBlank()) {
+            sender.sendMessage("Usage: /redstat setkey <key>");
+            return;
+        }
+
+        String key = args[1];
+        config.set(KEY_PATH, key);
+        config.save();
+
+        // Never echo the full key. Short keys are hidden entirely, since even a
+        // four-character "masked prefix" would then be the whole secret.
+        String shown = key.length() <= 4 ? "<set>" : config.getMaskedApiKey();
+        sender.sendMessage("API key updated (" + shown + "). The full key is never printed.");
+    }
+
+    private void status(CommandSender sender) {
+        if (!sender.hasPermission(USE) && !sender.hasPermission(ADMIN)) {
+            sender.sendMessage("You need the " + USE + " permission to view status.");
+            return;
+        }
+
+        sender.sendMessage("Redstat status:");
+        sender.sendMessage("  API key: " + config.getMaskedApiKey());
+        sender.sendMessage("  Scheduler: " + (scheduler.isFolia() ? "Folia (global region)" : "Bukkit"));
+        sender.sendMessage("  Queues: events=" + EventQueue.instance().size()
+                + ", heartbeats=" + HeartbeatQueue.instance().size()
+                + ", dropped=" + EventQueue.instance().droppedCount());
+        sender.sendMessage("  Config: base-url=" + config.getBaseUrl()
+                + ", batch-size=" + config.getBatchSize()
+                + ", flush-interval=" + config.getFlushIntervalSeconds() + "s");
+        sender.sendMessage("  Config: max-attempts=" + config.getMaxAttempts()
+                + ", base-delay=" + config.getBaseDelayMs() + "ms"
+                + ", buffer-max=" + config.getMaxSizeMb() + "MB");
+        sender.sendMessage("  Config: heartbeat-interval=" + config.getHeartbeatIntervalSeconds() + "s"
+                + ", warning-rate-limit=" + config.getWarningRateLimitSeconds() + "s"
+                + ", debug=" + config.isDebug());
+    }
+
+    private void reload(CommandSender sender) {
+        if (!sender.hasPermission(ADMIN)) {
+            sender.sendMessage("You need the " + ADMIN + " permission to reload configuration.");
+            return;
+        }
+        plugin.reloadConfig();
+        config.load();
+        sender.sendMessage("Configuration reloaded.");
+    }
+
+    private static void usage(CommandSender sender) {
+        sender.sendMessage("Redstat commands:");
+        sender.sendMessage("  /redstat setkey <key>   - set the API key (" + ADMIN + ")");
+        sender.sendMessage("  /redstat status          - show status (" + USE + ")");
+        sender.sendMessage("  /redstat reload          - reload config (" + ADMIN + ")");
+        sender.sendMessage("  /redstat help            - show this help");
+    }
+}

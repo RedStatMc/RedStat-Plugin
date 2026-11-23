@@ -1,8 +1,11 @@
 # Plugin B — HTTP / batching / disk buffer — progress
 
-Branch: `plugin-b-http`. No merge into master. Master (with Agent A capture and
-Agent C commands/heartbeat) was merged **into** this branch so both wiring sets
-are present and `./gradlew build` covers the combined tree.
+Branch: `plugin-b-http`. No merge into master. Master (with Agent A capture,
+Agent C commands/heartbeat and Agent D tests/compat) was merged **into** this
+branch so all wiring sets are present and `./gradlew build` covers the combined
+tree. The only overlap was the `onDisable()` comment block in
+`RedstatPlugin.java`, resolved by keeping both Agent B's disk flush and Agent
+C's heartbeat explanation.
 
 ## Built
 
@@ -53,7 +56,8 @@ are present and `./gradlew build` covers the combined tree.
 - Tests (new JUnit 5 classes): `IngestClientTest`, `RetryPolicyTest`,
   `DiskBufferTest`, `IngestSenderTest`, plus `FakeTransport` and
   `WarningCapture` helpers. `./gradlew test --offline`: **39 tests passed** on
-  this branch; full `./gradlew build` was rerun after the master merge.
+  this branch; full `./gradlew build --offline` is green after the master merge
+  (all Agent A/C/D tests included).
 
 ## Assumed
 

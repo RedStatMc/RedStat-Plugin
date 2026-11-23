@@ -6,3 +6,19 @@ folia-supported: true
 description: Privacy-preserving server telemetry for RedStatMc. No IPs, chat or inventory data.
 author: RedStatMc
 website: https://redstatmc.com
+
+commands:
+  redstat:
+    description: Manage Redstat telemetry (status, API key, reload).
+    usage: /<command> <status|setkey|reload|help>
+    aliases: [rs]
+
+permissions:
+  redstat.admin:
+    description: Allows administrative Redstat commands (setkey, reload).
+    default: op
+    children:
+      redstat.use: true
+  redstat.use:
+    description: Allows viewing Redstat status and help.
+    default: true

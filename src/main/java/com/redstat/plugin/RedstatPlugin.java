@@ -1,5 +1,8 @@
 package com.redstat.plugin;
 
+import com.redstat.plugin.capture.HandshakeCaptureListener;
+import com.redstat.plugin.capture.PlayerCaptureListener;
+import com.redstat.plugin.commands.RedstatCommand;
 import com.redstat.plugin.config.ConfigManager;
 import com.redstat.plugin.ingest.DiskBuffer;
 import com.redstat.plugin.ingest.IngestClient;
@@ -7,8 +10,10 @@ import com.redstat.plugin.ingest.IngestSender;
 import com.redstat.plugin.ingest.JdkHttpTransport;
 import com.redstat.plugin.ingest.RetryPolicy;
 import com.redstat.plugin.logging.WarningLogger;
+import com.redstat.plugin.queue.EventQueue;
 import com.redstat.plugin.scheduler.Scheduler;
 import com.redstat.plugin.scheduler.SchedulerFactory;
+import com.redstat.plugin.tasks.HeartbeatTask;
 import org.bukkit.plugin.java.JavaPlugin;
 
 /**
@@ -45,6 +50,9 @@ public final class RedstatPlugin extends JavaPlugin {
 
         // AGENT A: register listeners (PlayerJoin/PlayerQuit, handshake domain, server lifecycle)
         // here using config(), warnings(), scheduler() and capture queue APIs.
+        getServer().getPluginManager().registerEvents(
+                new PlayerCaptureListener(EventQueue.instance(), warnings()), this);
+        HandshakeCaptureListener.register(this);
         // AGENT B: create the ingest client/batcher and register its timer via
         // scheduler().runTimerAsync(...) here.
         RetryPolicy retry = new RetryPolicy(config.getMaxAttempts(), config.getBaseDelayMs());
@@ -68,6 +76,10 @@ public final class RedstatPlugin extends JavaPlugin {
             }
         });
         // AGENT C: register /redstat commands, permissions and the heartbeat timer here.
+        getCommand("redstat").setExecutor(new RedstatCommand(config, scheduler, this));
+        // 20 server ticks per second; clamp to >= 1 so the timer period stays valid.
+        long heartbeatTicks = Math.max(1L, config.getHeartbeatIntervalSeconds() * 20L);
+        scheduler.runTimerAsync(new HeartbeatTask(warnings), heartbeatTicks, heartbeatTicks);
         // AGENT D: install compatibility hooks/tests here.
     }
 
@@ -78,7 +90,9 @@ public final class RedstatPlugin extends JavaPlugin {
         if (ingestSender != null) {
             ingestSender.drainToDiskBuffer();
         }
-        // AGENT C: cancel the heartbeat task here.
+        // AGENT C: the Scheduler abstraction intentionally exposes no task handle.
+        // The heartbeat is a repeating global-region/Bukkit timer owned by the
+        // scheduler, which stops with the plugin/server; there is nothing to cancel.
     }
 
     /** Shared, already-loaded configuration. Never log {@link ConfigManager#getApiKey()}. */
