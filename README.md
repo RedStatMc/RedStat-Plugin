@@ -1,0 +1,60 @@
+# Redstat — Minecraft plugin
+
+Privacy-preserving server telemetry for RedStatMc. Captures event type, player
+UUID, session ID, timestamp and (on join) the raw handshake hostname. It never
+collects IP addresses, chat content or inventory data.
+
+Requires **Java 21** and a Paper-compatible 1.21+ server (Folia is supported via
+reflective scheduler detection). This module targets Paper API 1.21.4 and uses
+`api-version: '1.21'`.
+
+## Install
+
+1. Download `redstat-1.0.0-all.jar` from the release (or build it with
+   `./gradlew build`; output is `build/libs/redstat-<version>-all.jar`).
+2. Copy it into your server's `plugins/` directory.
+3. Start the server once. `plugins/Redstat/config.yml` is generated with
+   owner-only (`rw-------`) permissions where POSIX permissions are available.
+4. Set your key **in-game or from the console** with `/redstat setkey <key>`.
+   The key is written to `config.yml` and never printed in full in logs or
+   `/redstat status` (a short masked prefix only).
+5. Restart or reload as instructed by the command. The plugin validates the key
+   against `GET /v1/ingest/validate` before ingesting.
+
+The API key is sent in the `X-API-Key` header described by
+`web/docs/openapi.yaml`. A bad key, an unreachable API or a full disk never
+disables the plugin: failures degrade to disk buffering with rate-limited
+warnings.
+
+## Building
+
+```sh
+./gradlew build          # tests + shaded jar
+./gradlew test           # unit tests only
+```
+
+The Gradle wrapper is pinned to Gradle 8.10.2 and needs no local Gradle install.
+The first run downloads the Gradle distribution. Gson is shaded and relocated
+to `com.redstat.plugin.shaded.gson` so it cannot clash with other plugins.
+
+## Configuration reference
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `api.base-url` | `https://api.example.com` | Base URL of the RedStat ingest API. |
+| `api.key` | `''` | API key sent as `X-API-Key`. Set with `/redstat setkey`. |
+| `ingest.batch-size` | `100` | Max events per POST (API cap is 1000). |
+| `ingest.flush-interval-seconds` | `5` | How often queued events are flushed. |
+| `retry.max-attempts` | `5` | Max attempts per batch, including the first. |
+| `retry.base-delay-ms` | `500` | Base delay for exponential backoff. |
+| `buffer.max-size-mb` | `8` | Hard cap for the on-disk buffer. |
+| `warnings.rate-limit-seconds` | `60` | At most one warning per reason per window. |
+| `heartbeat.interval-seconds` | `30` | Online-count heartbeat interval. |
+| `debug` | `false` | Verbose diagnostics; never logs the API key. |
+
+## Compatibility
+
+Tested server versions are recorded in
+[`docs/SUPPORT_MATRIX.md`](docs/SUPPORT_MATRIX.md) once the
+compatibility agent publishes it. Versions without a recorded test are
+**untested**, not assumed working.

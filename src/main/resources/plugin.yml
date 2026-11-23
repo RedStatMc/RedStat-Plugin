@@ -1,0 +1,8 @@
+name: Redstat
+main: com.redstat.plugin.RedstatPlugin
+version: '${version}'
+api-version: '1.21'
+folia-supported: true
+description: Privacy-preserving server telemetry for RedStatMc. No IPs, chat or inventory data.
+author: RedStatMc
+website: https://redstatmc.com
