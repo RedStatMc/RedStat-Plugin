@@ -1,7 +1,10 @@
 package com.redstat.plugin;
 
+import com.redstat.plugin.capture.HandshakeCaptureListener;
+import com.redstat.plugin.capture.PlayerCaptureListener;
 import com.redstat.plugin.config.ConfigManager;
 import com.redstat.plugin.logging.WarningLogger;
+import com.redstat.plugin.queue.EventQueue;
 import com.redstat.plugin.scheduler.Scheduler;
 import com.redstat.plugin.scheduler.SchedulerFactory;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -37,6 +40,9 @@ public final class RedstatPlugin extends JavaPlugin {
 
         // AGENT A: register listeners (PlayerJoin/PlayerQuit, handshake domain, server lifecycle)
         // here using config(), warnings(), scheduler() and capture queue APIs.
+        getServer().getPluginManager().registerEvents(
+                new PlayerCaptureListener(EventQueue.instance(), warnings()), this);
+        HandshakeCaptureListener.register(this);
         // AGENT B: create the ingest client/batcher and register its timer via
         // scheduler().runTimerAsync(...) here.
         // AGENT C: register /redstat commands, permissions and the heartbeat timer here.
