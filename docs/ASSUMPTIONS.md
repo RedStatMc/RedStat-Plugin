@@ -23,6 +23,13 @@
   plugin requirement — Java 21 bytecode runs on Java 25. Where no Java 25 runtime
   is available for integration testing, those rows stay `untested` rather than
   being marked passing.
+- **Verified on 2026-11-23:** a Java 25 runtime was available
+  (`/usr/lib/jvm/java-25-openjdk-arm64`, arm64) and Paper 26.3 build 259 ran on
+  it with the Java 21 shaded jar: plugin enable, `/redstat status`, clean stop,
+  restart and synthetic join/quit all passed, with no API-level incompatibility.
+  "Java 21 bytecode" therefore remains the build target, but it is **not** the
+  maximum runtime: Java 25 servers are usable for at least that build. Other
+  26.x versions were not run and remain `untested`.
 - PaperMC's API v2 is sunset (HTTP 410 as of 2026-11-23). The support matrix uses
   the official replacement, the Fill v3 API (`https://fill.papermc.io/v3`), and
   lists only versions/jars the API actually publishes; `1.21.2` is not published
