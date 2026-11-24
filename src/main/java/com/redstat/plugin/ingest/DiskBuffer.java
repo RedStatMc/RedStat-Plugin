@@ -45,7 +45,7 @@ public final class DiskBuffer {
     private long bytes;
 
     public DiskBuffer(long maxSizeMb, WarningLogger warnings) {
-        this(DEFAULT_FILE, maxSizeMb, warnings);
+        this(DEFAULT_FILE, Math.multiplyExact(Math.max(0L, maxSizeMb), 1024L * 1024L), warnings);
     }
 
     /** Exact byte budget with a custom path (used by tests). */

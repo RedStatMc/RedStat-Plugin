@@ -15,11 +15,10 @@ import java.util.function.Consumer;
  *
  * <p>Resolution path: {@code Bukkit.getServer().getGlobalRegionScheduler()},
  * then {@code GlobalRegionScheduler.execute(Plugin, Runnable)} and
- * {@code GlobalRegionScheduler.runAtFixedRate(Plugin, Consumer, long, long, TimeUnit)}.
- * No Bukkit scheduler method is ever called from this class.
- *
- * <p>Folia's API takes a {@link TimeUnit}, while our {@link Scheduler} contract
- * is in ticks, so ticks are converted at 50 ms per tick.
+ * {@code GlobalRegionScheduler.runAtFixedRate(...)}. Both the tick-based
+ * signature used by current Folia builds and the older {@link TimeUnit}
+ * variant are supported. No Bukkit scheduler method is ever called from this
+ * class.
  */
 public final class FoliaScheduler implements Scheduler {
 
@@ -29,6 +28,7 @@ public final class FoliaScheduler implements Scheduler {
     private final Object globalRegionScheduler;
     private final Method executeMethod;
     private final Method fixedRateMethod;
+    private final boolean fixedRateUsesTimeUnit;
 
     public FoliaScheduler(Plugin plugin) {
         this.plugin = Objects.requireNonNull(plugin, "plugin");
@@ -49,12 +49,33 @@ public final class FoliaScheduler implements Scheduler {
 
         try {
             this.executeMethod = scheduler.getClass().getMethod("execute", Plugin.class, Runnable.class);
-            this.fixedRateMethod = scheduler.getClass().getMethod(
+        } catch (NoSuchMethodException e) {
+            throw new IllegalStateException("Folia GlobalRegionScheduler execute API mismatch", e);
+        }
+
+        // Current Folia (1.21.x and 26.x) takes ticks with no TimeUnit argument.
+        // Older builds used a TimeUnit variant; support both so one jar works
+        // across the whole support matrix.
+        Method ticksMethod = null;
+        Method timeUnitMethod = null;
+        try {
+            ticksMethod = scheduler.getClass().getMethod(
+                    "runAtFixedRate", Plugin.class, Consumer.class, long.class, long.class);
+        } catch (NoSuchMethodException ignored) {
+            // Try the legacy signature below.
+        }
+        try {
+            timeUnitMethod = scheduler.getClass().getMethod(
                     "runAtFixedRate", Plugin.class, Consumer.class,
                     long.class, long.class, TimeUnit.class);
-        } catch (NoSuchMethodException e) {
-            throw new IllegalStateException("Folia GlobalRegionScheduler API mismatch", e);
+        } catch (NoSuchMethodException ignored) {
+            // Try the tick signature above.
         }
+        if (ticksMethod == null && timeUnitMethod == null) {
+            throw new IllegalStateException("Folia GlobalRegionScheduler runAtFixedRate API mismatch");
+        }
+        this.fixedRateMethod = ticksMethod != null ? ticksMethod : timeUnitMethod;
+        this.fixedRateUsesTimeUnit = ticksMethod == null;
     }
 
     @Override
@@ -71,10 +92,14 @@ public final class FoliaScheduler implements Scheduler {
             throw new IllegalArgumentException("periodTicks must be > 0");
         }
         Consumer<Object> consumer = ignored -> task.run();
-        call(fixedRateMethod, globalRegionScheduler, plugin, consumer,
-                Math.multiplyExact(delayTicks, MILLIS_PER_TICK),
-                Math.multiplyExact(periodTicks, MILLIS_PER_TICK),
-                TimeUnit.MILLISECONDS);
+        if (fixedRateUsesTimeUnit) {
+            call(fixedRateMethod, globalRegionScheduler, plugin, consumer,
+                    Math.multiplyExact(delayTicks, MILLIS_PER_TICK),
+                    Math.multiplyExact(periodTicks, MILLIS_PER_TICK),
+                    TimeUnit.MILLISECONDS);
+        } else {
+            call(fixedRateMethod, globalRegionScheduler, plugin, consumer, delayTicks, periodTicks);
+        }
     }
 
     @Override
