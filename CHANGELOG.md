@@ -13,7 +13,8 @@ First release of the plugin foundation.
   the ingest contract (no IP/chat/inventory fields).
 - Unit tests for config, warnings, time/IDs, JSON shapes and scheduler detection.
 
-Real-server integration results (2026-11-23, see `docs/progress/plugin-E.md` and
+Real-server integration results (2026-11-23; Folia re-verified 2026-11-24 after
+fix commit `66f926a`; see `docs/progress/plugin-E.md` and
 `docs/SUPPORT_MATRIX.md`; untested versions are not claimed as supported):
 
 - Paper 1.21.4 build 232 — passing (load, restart, synthetic join/quit with
@@ -22,8 +23,10 @@ Real-server integration results (2026-11-23, see `docs/progress/plugin-E.md` and
   vhost; Java 21)
 - Paper 26.3 build 259 — passing (load, restart, synthetic join/quit with vhost;
   Java 25 runtime, Java 21 bytecode)
-- Folia 1.21.8 build 6 — failed: plugin enables but its Folia scheduler
-  reflection throws `NoSuchMethodException`, logs an ERROR with a Redstat stack
-  trace and disables telemetry timers. Reproduced on both boots.
+- Folia 1.21.8 build 6 — passing after fix `66f926a` (load, restart, synthetic
+  join/quit with vhost; Java 21). Originally failed with a Folia scheduler
+  reflection `NoSuchMethodException` and disabled timers; re-run with the fixed
+  jar showed no ERROR/stack trace, `heartbeats=2` and buffered join/quit events
+  with a normal `buffer.max-size-mb: 8` (also confirming the MB-to-bytes fix).
 - All other Paper/Folia versions, Paper forks and pre-release/RC builds —
   untested; none are claimed as passing.
