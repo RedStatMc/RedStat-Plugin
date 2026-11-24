@@ -55,7 +55,7 @@ server jar; it is **not** our plugin's bytecode target.
 | `1.21.11` | [132](https://fill-data.papermc.io/v1/objects/5ffef465eeeb5f2a3c23a24419d97c51afd7dbb4923ff42df9a3f58bba1ccfba/paper-1.21.11-132.jar) (STABLE) | [14](https://fill-data.papermc.io/v1/objects/f52c408490a0225611e67907a3ca19f7e6da2c6bc899e715d5f46844e7103c39/folia-1.21.11-14.jar) (STABLE) | 21 | Paper: **passing** (E3); Folia: untested |
 | `1.21.10` | [130](https://fill-data.papermc.io/v1/objects/158703f75a26f842ea656b3dc6d75bf3d1ec176b97a2c36384d0b80b3871af53/paper-1.21.10-130.jar) (STABLE) | — (no Folia build) | 21 | untested (not run in this pass) |
 | `1.21.9` | [59](https://fill-data.papermc.io/v1/objects/aec002e77c7566e49494fdf05430b96078ffd1d7430e652d4f338fef951e7a10/paper-1.21.9-59.jar) (ALPHA) | — (no Folia build) | 21 | untested (not run in this pass) |
-| `1.21.8` | [60](https://fill-data.papermc.io/v1/objects/8de7c52c3b02403503d16fac58003f1efef7dd7a0256786843927fa92ee57f1e/paper-1.21.8-60.jar) (STABLE) | [6](https://fill-data.papermc.io/v1/objects/233843cfd5001b6f658fcab549178d694cc37f0277d004ea295de0a94c57278f/folia-1.21.8-6.jar) (STABLE) | 21 | Folia: **failed** (E2); Paper: untested |
+| `1.21.8` | [60](https://fill-data.papermc.io/v1/objects/8de7c52c3b02403503d16fac58003f1efef7dd7a0256786843927fa92ee57f1e/paper-1.21.8-60.jar) (STABLE) | [6](https://fill-data.papermc.io/v1/objects/233843cfd5001b6f658fcab549178d694cc37f0277d004ea295de0a94c57278f/folia-1.21.8-6.jar) (STABLE) | 21 | Folia: **passing** (E2, after fix `66f926a`); Paper: untested |
 | `1.21.7` | [32](https://fill-data.papermc.io/v1/objects/83838188699cb2837e55b890fb1a1d39ad0710285ed633fbf9fc14e9f47ce078/paper-1.21.7-32.jar) (STABLE) | — (no Folia build) | 21 | untested (not run in this pass) |
 | `1.21.6` | [48](https://fill-data.papermc.io/v1/objects/35e2dfa66b3491b9d2f0bb033679fa5aca1e1fdf097e7a06a80ce8afeda5c214/paper-1.21.6-48.jar) (STABLE) | [6](https://fill-data.papermc.io/v1/objects/917a8abaa542c1d0ef0e969693e227a7bfe1c42e671aaa806309e00a64efc234/folia-1.21.6-6.jar) (STABLE) | 21 | untested (not run in this pass) |
 | `1.21.5` | [114](https://fill-data.papermc.io/v1/objects/2ae6ae22adf417699746e0f89fc2ef6cb6ee050a5f6608cee58f0535d60b509e/paper-1.21.5-114.jar) (ALPHA) | [12](https://fill-data.papermc.io/v1/objects/ebeb8f2f9e97fd972c89ebc276bc547c6194c6542d3a1884e3cfef7228f69cdb/folia-1.21.5-12.jar) (ALPHA) | 21 | untested (not run in this pass) |
@@ -93,23 +93,30 @@ and their SHA-256 verified against the Fill API before use.
 | ID | Build actually run | Java | load | restart | join/quit | Result |
 | --- | --- | --- | --- | --- | --- | --- |
 | E1 | Paper 1.21.4 build 232 (STABLE) | 21 | pass | pass | pass (fixture, vhost) | **passing** |
-| E2 | Folia 1.21.8 build 6 (STABLE) | 21 | fails assertions | same error on restart | untested (schedulers disabled) | **failed** |
+| E2 | Folia 1.21.8 build 6 (STABLE), jar rebuilt from fix `66f926a` | 21 | pass | pass | pass (fixture, vhost) | **passing** |
 | E3 | Paper 1.21.11 build 132 (STABLE) | 21 | pass | pass | pass (fixture, vhost) | **passing** |
 | E4 | Paper 26.3 build 259 (STABLE) | 25 | pass | pass | pass (fixture, vhost) | **passing** |
 
-Counts: **3 passing, 1 failed, 19 untested** across the 23 released build rows
-(15 Paper + 8 Folia). By Minecraft version, 4 of 15 released versions had at
-least one build tested and 11 versions remain wholly untested. All **12**
-pre-release/RC rows remain untested. No row is marked passing without a real
-run; absence of a test is never a pass.
+Counts after the Folia fix re-verification: **4 passing, 0 failed, 19 untested**
+across the 23 released build rows (15 Paper + 8 Folia). By Minecraft version,
+4 of 15 released versions had at least one build tested and 11 versions remain
+wholly untested. All **12** pre-release/RC rows remain untested. No row is
+marked passing without a real run; absence of a test is never a pass.
 
-E2 detail: the plugin enables and `/redstat status` works, but `onEnable()` logs
-an `ERROR` line plus a `com.redstat.plugin` stack trace because Folia's
-`FoliaGlobalRegionScheduler.runAtFixedRate(...)` signature does not match the
-reflective lookup (`NoSuchMethodException`). Telemetry timers are disabled;
-status shows `heartbeats=0` on both boots, unlike the Paper runs. Join/quit was
-not attempted on Folia because the throwaway fixture uses the Bukkit scheduler,
-which Folia forbids.
+E2 history and re-verification: the original runs with the pre-fix jar failed —
+`onEnable()` logged an `ERROR` plus a Redstat stack trace because the reflective
+lookup used the removed `runAtFixedRate(Plugin, Consumer, long, long, TimeUnit)`
+signature, and telemetry timers were disabled (`heartbeats=0`). After master
+commit `66f926a` switched the lookup to the tick-based signature (with a legacy
+TimeUnit fallback), the jar was rebuilt and Folia 1.21.8 b6 was run again on
+2026-11-24 with `buffer.max-size-mb: 8`. On both final boots the plugin enabled
+with `scheduler=Folia (global region)`, no Redstat `ERROR`/stack trace appeared,
+`/redstat status` showed `heartbeats=2` and a masked key only, the synthetic
+handshake + join + quit produced correctly normalized vhost events in the 8 MB
+disk buffer with no size-cap drops, and shutdown was clean (exit 0). The
+throwaway fixture was made Folia-compatible (`folia-supported: true`; handshake
+on a plain thread, join/quit via the global region scheduler) for this run.
+Full evidence is in `docs/progress/plugin-E.md`.
 
 Full evidence, pinned checksums, log excerpts and the fixture description are in
 `docs/progress/plugin-E.md`. The raw logs were written under

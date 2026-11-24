@@ -1,15 +1,20 @@
 # Progress — Plugin E (integration matrix)
 
-Date: 2026-11-23 (runs) / 2026-11-24 (write-up)
-Branch: `plugin-e-matrix`. No merge performed. No main source changed.
+Date: 2026-11-23 (initial runs) / 2026-11-24 (Folia fix re-verification)
+Branch: `plugin-e-matrix`. No merge of this branch into master. No main source
+changed by this agent; master fix `66f926a` was fast-forward-merged into the
+worktree for the re-verification.
 
 ## Scope of work
 
 Real-server integration testing, recorded honestly. Only the four build rows
 actually run were promoted from `untested`; every other row in
-`docs/SUPPORT_MATRIX.md` stays `untested`. The shaded jar under test was built
-locally from this branch with `./gradlew build --offline`:
-`build/libs/redstat-1.0.0-all.jar` (381,011 bytes).
+`docs/SUPPORT_MATRIX.md` stays `untested`. The original runs used a jar built
+locally with `./gradlew build --offline`
+(`build/libs/redstat-1.0.0-all.jar`, 381,011 bytes). The 2026-11-24 Folia
+re-verification used a freshly rebuilt jar after fast-forwarding master fix
+`66f926a`: same path, 381,274 bytes,
+SHA-256 `a821e13479983ed7d91471e4f004d226ad4f76d1e67e6cfe781b9a8bf6dc13ac`.
 
 No databases, proxies or containers were started. Paper/Folia jars were fetched
 from the content-addressed URLs pinned in `docs/SUPPORT_MATRIX.md` with a
@@ -109,11 +114,12 @@ Join/quit evidence — `fixture3.log` and
 The vhost was normalized to `vote-site.example.com`, both events share one
 session id, and no IP/chat/inventory fields are present.
 
-### E2 — Folia 1.21.8 build 6 — FAILED
+### E2 — Folia 1.21.8 build 6 — initially FAILED, re-verified PASSING
 
-Load: plugin enables, but assertions fail. Restart: same failure. Join/quit:
-untested (the fixture uses the Bukkit scheduler, which Folia forbids, and the
-plugin's own telemetry timers are already disabled).
+**Final status: PASSING** with the jar rebuilt after master fix `66f926a`
+(2026-11-24). The evidence below is kept in chronological order: first the
+original failure with the pre-fix jar, then the successful re-verification that
+supersedes it in the support matrix.
 
 Evidence — `/tmp/opencode/plugin-e-matrix/folia-1.21.8/logs/boot1.log`:
 
@@ -131,8 +137,74 @@ Evidence — `/tmp/opencode/plugin-e-matrix/folia-1.21.8/logs/boot1.log`:
 `boot2.log` reproduces the same ERROR, stack frames and `NoSuchMethodException`
 (lines 46–67), with `heartbeats=0` at line 83. `/redstat status` works, the
 masked key is shown, and shutdown is clean (exit 0), but the ERROR plus Redstat
-stack trace and the disabled telemetry timers fail the stated assertions, so
-this row is `failed`, not `passing` or `partial`.
+stack trace and the disabled telemetry timers fail the stated assertions. That
+initial run was therefore recorded as `failed`.
+
+#### E2 re-verification with fix `66f926a` (2026-11-24) — PASSING
+
+The worktree was fast-forwarded from `6ccd0cc` to master `66f926a` and
+`./gradlew build --offline` rebuilt the jar (SHA-256 `a821e134…dc13ac`). The
+same pinned Folia 1.21.8 b6 jar was reused. Config used a **normal**
+`buffer.max-size-mb: 8` (no inflated workaround), flush 2 s, heartbeat 5 s,
+`api.key: rsk_test`, `api.base-url: http://127.0.0.1:9`. The throwaway fixture
+was made Folia-compatible (`folia-supported: true`; handshake on a plain thread,
+join/quit dispatched via the global region scheduler).
+
+A first attempt (`fixed-boot1`) is **excluded from the pass evidence**: the
+fixture jar initially lacked `folia-supported: true` and failed to load
+(`Could not load plugin 'RedstatFixture v1.0' as it is not marked as supporting
+Folia!`), and the console command was rejected; the Redstat plugin itself did
+enable cleanly with no ERROR. The fixture was corrected and the load/restart
+pair below was run with the final fixture and config.
+
+Load (`folia-1.21.8/logs/fixed-boot2.log`), with diagnostic fixture ticks
+proving the global region fixed-rate scheduler actually fires:
+
+```
+54: [04:34:22 INFO]: [RedstatFixture] FIXTURE scheduler method: public io.papermc.paper.threadedregions.scheduler.ScheduledTask io.papermc.paper.threadedregions.scheduler.FoliaGlobalRegionScheduler.runAtFixedRate(org.bukkit.plugin.Plugin,java.util.function.Consumer,long,long)
+55: [04:34:22 INFO]: [RedstatFixture] FIXTURE scheduled diagnostic fixed-rate task
+57: [04:34:22 INFO]: [Redstat] Redstat 1.0.0 enabled (scheduler=Folia).
+85: [04:34:36 INFO]: [RedstatFixture] FIXTURE fired handshake for 11111111-2222-3333-4444-555555555555 vhost=Vote-Site.Example.COM:25565.
+86: [04:34:38 INFO]: [RedstatFixture] FIXTURE fired join + quit for 11111111-2222-3333-4444-555555555555
+99: [04:34:50 INFO]: Redstat status:
+100: [04:34:50 INFO]:   API key: rsk_********
+101: [04:34:50 INFO]:   Scheduler: Folia (global region)
+102: [04:34:51 INFO]:   Queues: events=0, heartbeats=2, dropped=0
+104: [04:34:51 INFO]:   Config: buffer-max=8MB
+116: [04:34:55 INFO]: [Redstat] Disabling Redstat v1.0.0
+```
+
+Restart (`fixed-boot3.log`):
+
+```
+51: [04:37:05 INFO]: [Redstat] Redstat 1.0.0 enabled (scheduler=Folia).
+62: [04:37:19 INFO]: [RedstatFixture] FIXTURE fired handshake for ... vhost=Vote-Site.Example.COM:25565.
+63: [04:37:19 INFO]: [RedstatFixture] FIXTURE fired join + quit for ...
+79: [04:37:33 INFO]:   API key: rsk_********
+81: [04:37:33 INFO]:   Queues: events=0, heartbeats=2, dropped=0
+83: [04:37:33 INFO]:   Config: buffer-max=8MB
+94: [04:37:37 INFO]: [Redstat] Disabling Redstat v1.0.0
+```
+
+Both boots: no `[ERROR]` line from Redstat, no `com.redstat.plugin` stack
+frames, masked key only, exit code 0. Expected `Ingest request failed
+(ConnectException) … events will be buffered locally` warnings still appear
+because the API is deliberately unreachable. Grep of all re-verification logs
+found zero occurrences of the full key `rsk_test`.
+
+Join/quit + MB fix evidence — `folia-1.21.8/plugins/Redstat/buffer/events.jsonl`
+after the restart contains 4 lines (two original, two from the restart), all
+with the normalized vhost and shared session ids, and no
+`Disk buffer at its size cap` warning anywhere in either log:
+
+```json
+{"type":"join","event_id":"4e9b656a-8115-46f8-9b61-6c0facb9e9d4","player_uuid":"11111111-2222-3333-4444-555555555555","session_id":"8eac7e1b-4a3f-4b5a-8b2a-0143916b250d","occurred_at":"2026-11-24T04:34:38.859385214Z","domain":"vote-site.example.com","metadata":{}}
+{"type":"quit","event_id":"c2a3091a-b76e-45b3-9540-67996528560a","player_uuid":"11111111-2222-3333-4444-555555555555","session_id":"8eac7e1b-4a3f-4b5a-8b2a-0143916b250d","occurred_at":"2026-11-24T04:34:38.897010891Z","metadata":{}}
+```
+
+The `domain=vote-site.example.com`, one shared session id per join/quit pair,
+and the absence of size-cap drops with `max-size-mb: 8` confirm both fixes at
+runtime.
 
 ### E3 — Paper 1.21.11 build 132 — PASSING
 
@@ -190,23 +262,24 @@ No Redstat `SEVERE`/stack frames; exit 0 on both boots. Fixture evidence
 (`fixture.log` lines 54–55, `events.jsonl`) shows the join/quit pair with
 `domain=vote-site.example.com`.
 
-## Findings that need orchestrator attention
+## Findings (status after 2026-11-24)
 
-1. **Folia scheduler reflection is broken on 1.21.8** (E2 above). The plugin
-   looks up `FoliaGlobalRegionScheduler.runAtFixedRate(Plugin, Consumer, long,
-   long, TimeUnit)`; that method is absent at runtime. Telemetry is silently
-   disabled apart from the ERROR log. No main source was changed here; this is
-   a fix for the owning agent.
-2. **`buffer.max-size-mb` is treated as bytes.** `DiskBuffer(long maxSizeMb,
-   WarningLogger)` forwards the raw value to
-   `DiskBuffer(Path, long maxBytes, WarningLogger)`, so `max-size-mb: 1` sets a
-   1-byte cap. The first fixture run on Paper 1.21.4 produced
+1. **Folia scheduler reflection — FIXED and re-verified.** The original E2 runs
+   failed because the plugin looked up
+   `FoliaGlobalRegionScheduler.runAtFixedRate(Plugin, Consumer, long, long,
+   TimeUnit)`, absent at runtime. Master commit `66f926a` resolves the
+   tick-based `runAtFixedRate(Plugin, Consumer, long, long)` signature with a
+   legacy TimeUnit fallback. Re-running Folia 1.21.8 b6 with the rebuilt jar
+   removed the ERROR/stack trace and produced `heartbeats=2` on both boots.
+   No main source was changed by this agent.
+2. **`buffer.max-size-mb` unit bug — FIXED and re-verified.** Previously
+   `DiskBuffer(long maxSizeMb, WarningLogger)` forwarded the raw value as bytes,
+   so `max-size-mb: 1` meant a 1-byte cap (hence
    `Disk buffer at its size cap; dropped 2 oldest event(s)` and an empty
-   `events.jsonl`. For the successful join/quit evidence the config was set to
-   `max-size-mb: 1000000` (≈1 MB effective) purely as a test workaround. This is
-   a production bug worth fixing separately; the integration result above does
-   not depend on it for load/restart, and the join/quit result explicitly notes
-   the workaround.
+   `events.jsonl` in the original Paper 1.21.4 fixture run, which needed an
+   inflated `max-size-mb: 1000000` workaround). Commit `66f926a` converts
+   MB → bytes; the Folia re-verification used a normal `max-size-mb: 8` and
+   retained all buffered join/quit events with no size-cap warning.
 3. **Fixture/watchdog noise, not a plugin failure.** During the successful
    Paper 1.21.4 `fixture3` run, Paper's watchdog printed a thread dump because
    creating the JDK-proxy `Player` took ~10 s on this slow VM (log lines
@@ -222,8 +295,9 @@ No Redstat `SEVERE`/stack frames; exit 0 on both boots. Fixture evidence
 
 - **19 of 23 released build rows** are untested: the remaining Paper builds and
   the other 7 Folia builds were not run (Agent E time-boxed to one build per
-  major line plus the failing Folia case). No Java-runtime obstacle applies to
-  the remaining 26.x rows: Java 25 was available but only Paper 26.3 was run.
+  major line plus the Folia case, which was initially failing and is now fixed
+  and re-verified). No Java-runtime obstacle applies to the remaining 26.x
+  rows: Java 25 was available but only Paper 26.3 was run.
 - **All 12 pre-release/RC rows** are untested, as the matrix already states.
 - **Paper forks** (Purpur, Pufferfish, …): no PaperMC API build numbers, none
   downloaded or run.
@@ -236,8 +310,12 @@ No Redstat `SEVERE`/stack frames; exit 0 on both boots. Fixture evidence
 
 ## Verification
 
-- `./gradlew build --offline` — BUILD SUCCESSFUL (no main source changes by
-  Agent E; the matrix/assumption/changelog edits are documentation only).
+- Original pass: `./gradlew build --offline` — BUILD SUCCESSFUL (no main source
+  changes by Agent E; docs only).
+- Re-verification: `git merge --ff-only master` moved `plugin-e-matrix` from
+  `6ccd0cc` to `66f926a`, then `./gradlew build --offline` — BUILD SUCCESSFUL,
+  producing the fixed jar `a821e134…dc13ac` used for the Folia re-run.
 - `SupportMatrixTest` still holds: the version rows, Folia column and Java 25
   note are unchanged in structure.
-- Commit: `docs: integration matrix results` on `plugin-e-matrix`; **not merged**.
+- Commits on `plugin-e-matrix`: `docs: integration matrix results` followed by
+  `docs: re-verify Folia after scheduler fix`. **Not merged into master.**
