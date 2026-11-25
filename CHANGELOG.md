@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.1
+
+- Compatibility verified against the live web API with a repeatable check
+  (`scripts/compat_check.sh`): validate, events with normalized domain,
+  heartbeats, restart-equivalent resend and idempotent event IDs.
+- Fixed permanent 4xx responses being retried and re-buffered forever. They are
+  now terminal with a rate-limited warning; 401/403 still latch the key and
+  buffer, and 429/5xx/network failures still retry with backoff.
+- Documented client-side domain normalization and the `sk_` API key prefix.
+
 ## 1.0.0
 
 First release of the plugin foundation.
