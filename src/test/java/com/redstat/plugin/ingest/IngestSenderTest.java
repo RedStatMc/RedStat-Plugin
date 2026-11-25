@@ -1,6 +1,7 @@
 package com.redstat.plugin.ingest;
 
 import com.redstat.plugin.config.ConfigManager;
+import com.redstat.plugin.logging.WarningLogger;
 import com.redstat.plugin.model.HeartbeatSample;
 import com.redstat.plugin.model.RedstatEvent;
 import com.redstat.plugin.queue.EventQueue;
@@ -36,6 +37,7 @@ class IngestSenderTest {
     private FakeTransport transport;
     private List<Long> sleeps;
     private DiskBuffer diskBuffer;
+    private IngestClient client;
     private IngestSender sender;
 
     @BeforeEach
@@ -65,10 +67,14 @@ class IngestSenderTest {
     }
 
     private IngestSender newSender() {
-        IngestClient client = new IngestClient(config.getBaseUrl(), config.getApiKey(), transport,
+        return newSender(capture.warnings());
+    }
+
+    private IngestSender newSender(WarningLogger warnings) {
+        client = new IngestClient(config.getBaseUrl(), config.getApiKey(), transport,
                 new RetryPolicy(config.getMaxAttempts(), config.getBaseDelayMs(), sleeps::add),
-                capture.warnings());
-        return new IngestSender(client, config, capture.warnings(), diskBuffer,
+                warnings);
+        return new IngestSender(client, config, warnings, diskBuffer,
                 EventQueue.instance(), HeartbeatQueue.instance());
     }
 
@@ -121,6 +127,58 @@ class IngestSenderTest {
         assertEquals(1, transport.requestCount());
         assertEquals(List.of(), sleeps);
         assertEquals("evt-0303", bufferedEventId());
+    }
+
+    @Test
+    void permanent4xxIsDiscardedNotBufferedAndWarnsOncePerWindow() {
+        // A 60-second window: repeated permanent failures must emit one warning.
+        sender = newSender(new WarningLogger(capture.logger, 60L));
+        transport.respond(new HttpTransport.HttpResponse(400, "{}"));
+
+        for (int i = 0; i < 3; i++) {
+            EventQueue.instance().offer(event("evt-perm-" + i));
+            sender.run();
+        }
+
+        assertEquals(3, transport.requestCount());
+        assertEquals(0, EventQueue.instance().size());
+        assertEquals(0, diskBuffer.size(), "a permanent 4xx must never be buffered");
+        assertFalse(client.isKeyInvalid(), "4xx must not latch the key as invalid");
+        assertEquals(1, capture.messages().stream()
+                .filter(message -> message.contains("Ingest request permanently rejected")).count());
+        assertEquals(1, capture.messages().stream()
+                .filter(message -> message.contains("Discarded")).count());
+    }
+
+    @Test
+    void retryableFailureAfterPermanentOneStillBuffersBatch() {
+        config.set("retry.max-attempts", 1);
+        sender = newSender();
+        EventQueue.instance().offer(event("evt-mixed-1"));
+        transport.respond(new HttpTransport.HttpResponse(400, "{}"));
+
+        sender.run();
+        assertEquals(0, diskBuffer.size());
+
+        EventQueue.instance().offer(event("evt-mixed-2"));
+        transport.respond(new HttpTransport.HttpResponse(503, "{}"));
+        sender.run();
+
+        assertEquals(1, diskBuffer.size(), "retryable failures must stay durable");
+        assertFalse(client.isPermanentFailure());
+    }
+
+    @Test
+    void heartbeat400IsDiscardedNotRequeued() {
+        sender = newSender();
+        HeartbeatQueue.instance().offer(new HeartbeatSample(9, "2026-01-01T00:00:00Z"));
+        transport.respond(new HttpTransport.HttpResponse(400, "{}"));
+
+        sender.run();
+
+        assertEquals(1, transport.requestCount());
+        assertEquals(0, HeartbeatQueue.instance().size(), "a 400 heartbeat must not loop forever");
+        assertTrue(capture.contains("Discarded"));
     }
 
     private String bufferedEventId() {

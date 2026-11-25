@@ -148,6 +148,53 @@ class IngestClientTest {
     }
 
     @Test
+    void permanent4xxIsTerminalClearedBySuccessAndNeverBufferedForever() {
+        transport.respond(new HttpTransport.HttpResponse(422, "{}"));
+        IngestClient client = client();
+
+        assertEquals(IngestClient.SendOutcome.PERMANENT,
+                client.sendEventsOutcome(List.of(event())));
+        assertTrue(client.isPermanentFailure());
+        assertTrue(capture.contains("permanently rejected"));
+        assertEquals(1, transport.requestCount(), "no retry sleep or backoff for a 4xx");
+        assertTrue(sleeps.isEmpty());
+
+        // A valid batch succeeds and resets the terminal latch.
+        transport.respond(new HttpTransport.HttpResponse(202, "{}"));
+        assertTrue(client.sendEvents(List.of(event())));
+        assertFalse(client.isPermanentFailure());
+        assertEquals("http_202", client.lastResult());
+    }
+
+    @Test
+    void retryableFailuresAreNeverMarkedPermanent() {
+        transport.respond(new HttpTransport.HttpResponse(500, "{}"),
+                new HttpTransport.HttpResponse(503, "{}"),
+                new HttpTransport.HttpResponse(429, "{}"));
+        IngestClient client = client();
+
+        assertFalse(client.sendEvents(List.of(event())));
+        assertFalse(client.isPermanentFailure());
+        transport.respond(new HttpTransport.HttpResponse(500, "{}"),
+                new HttpTransport.HttpResponse(503, "{}"),
+                new HttpTransport.HttpResponse(429, "{}"));
+        assertEquals(IngestClient.SendOutcome.RETRYABLE, client.sendEventsOutcome(List.of(event())));
+        assertFalse(client.isPermanentFailure());
+        assertFalse(capture.contains("permanently rejected"));
+    }
+
+    @Test
+    void changingKeyClearsPermanentFailureLatch() {
+        transport.respond(new HttpTransport.HttpResponse(400, "{}"));
+        IngestClient client = client();
+        assertFalse(client.sendEvents(List.of(event())));
+        assertTrue(client.isPermanentFailure());
+
+        client.setKey(KEY + "_rotated");
+        assertFalse(client.isPermanentFailure());
+    }
+
+    @Test
     void sendEventsOn401WarnsOnceAndStopsUntilKeyChanges() {
         transport.respond(new HttpTransport.HttpResponse(403, "{}"));
         IngestClient client = client();
@@ -200,6 +247,27 @@ class IngestClientTest {
         assertTrue(client.sendEvents(List.of(event())));
         assertEquals(2, transport.requestCount());
         assertEquals(List.of(100L), sleeps);
+    }
+
+    @Test
+    void heartbeatsOn400AreTerminalAndMixedBatchesStayRetryable() {
+        transport.respond(new HttpTransport.HttpResponse(400, "{}"));
+        IngestClient client = client();
+        assertEquals(IngestClient.SendOutcome.PERMANENT,
+                client.sendHeartbeatsOutcome(List.of(
+                        new HeartbeatSample(3, "2026-01-01T00:00:00Z"))));
+        assertTrue(client.isPermanentFailure());
+
+        // A later retryable failure must win over a permanent one so the batch
+        // is kept durable rather than dropped.
+        config.set("retry.max-attempts", 1);
+        transport.respond(new HttpTransport.HttpResponse(400, "{}"),
+                new HttpTransport.HttpResponse(503, "{}"));
+        IngestClient mixed = client();
+        assertEquals(IngestClient.SendOutcome.RETRYABLE,
+                mixed.sendHeartbeatsOutcome(List.of(
+                        new HeartbeatSample(3, "2026-01-01T00:00:00Z"),
+                        new HeartbeatSample(7, "2026-01-01T00:01:00Z"))));
     }
 
     @Test

@@ -4,16 +4,27 @@
 
 - `../web/docs/openapi.yaml` is authoritative. Where this brief and the spec
   differ, the spec wins. No conflict was found in the ingest contract.
+  Compatibility with the *live* backend was verified on 2026-11-25 (see
+  `docs/progress/plugin-compat.md`), not just against the spec.
 - Canonical key header is **`X-API-Key`** (the API also accepts a Bearer header,
   but the plugin sends the spec's header).
+- The backend emits ingest keys with prefix **`sk_`** (`KEY_PREFIX` in
+  `app/servers/key_auth.py`). The plugin never validates or branches on a key
+  prefix; the compatibility fixture therefore uses the deterministic `sk_test`.
 - `domain` is nullable and only meaningful on `join`; it is a virtual host from
-  the handshake. It is normalized server-side too, but the plugin sends the raw
-  value so the API can apply its own normalization.
+  the handshake. **Decision (supersedes the earlier "send raw" wording):** the
+  plugin normalizes the vhost client-side with `DomainUtil.normalize` (mirroring
+  the API's `app.common.domains.normalize_domain`) and sends that value. The API
+  normalizes again when it creates a `Domain` row, and its `EventIn` validator
+  strips `domain` from every non-`join` event.
 - `occurred_at` is an ISO-8601 UTC timestamp. `event_id` is a unique UUID per
   event, generated once at capture time and retained across retries and disk
   buffering so the API's dedupe works.
 - `INGEST_MAX_BATCH_SIZE` defaults to 1000; the plugin uses a smaller configurable
-  batch size (default 100) and never exceeds the API cap.
+  batch size (default 100), clamps to 1000 and never exceeds the API cap.
+  The `/v1/ingest/validate` `limits` object does not advertise the batch cap, so
+  a backend configured below 1000 cannot be discovered by the plugin (remaining
+  gap, documented in `docs/progress/plugin-compat.md`).
 
 ## Compatibility
 
@@ -51,6 +62,11 @@
 - Failures (bad key, API down, full disk) never disable the plugin: they degrade
   to disk buffering with rate-limited warnings. The plugin never blocks or
   crashes the server because of telemetry.
+- **Decision:** a permanent 4xx (any 4xx other than 401/403/429) is terminal —
+  the same payload will always be rejected. It is discarded with a rate-limited
+  warning, never retried and never re-buffered. 401/403 latch the key as invalid
+  (still buffered so a key rotation can recover), and 429/5xx/network/transport
+  failures remain retryable with bounded exponential backoff and disk buffering.
 - Warning logs are rate-limited (at most one per configurable window per reason).
   The API key is stored in `config.yml` with the tightest permissions the platform
   allows, and is never printed in full in logs or `/redstat status` (a short
@@ -64,5 +80,9 @@
 
 - Unit tests use the Paper/Folia API stubs available to Gradle (MockBukkit or a
   minimal test harness); no real server is required for `./gradlew build`.
+- `ApiCompatibilityIT` is guarded by `REDSTAT_COMPAT_BASE_URL` and
+  `REDSTAT_COMPAT_KEY`, so a normal build skips it. `scripts/compat_check.sh`
+  starts the real Flask API with a temp SQLite DB and a `sk_` test key, runs the
+  test, verifies rows through the API's models and stops/removes everything.
 - Real-server integration testing is best-effort and recorded honestly: versions
   the integration agent cannot run are marked **untested**, never passing.

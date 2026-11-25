@@ -14,8 +14,9 @@ import java.util.List;
  *
  * <p>Events are taken from the in-memory queue only when a send is actually
  * attempted. They keep their original {@code event_id} through retries and disk
- * buffering, so API deduplication prevents double counting. Every failurepath
- * either re-queues or buffers the batch; nothing is silently dropped.
+ * buffering, so API deduplication prevents double counting. Retryable failures
+ * are buffered or re-queued; a permanent 4xx is terminal and is discarded with
+ * a rate-limited warning so an invalid payload cannot loop forever.
  */
 public final class IngestSender implements Runnable {
 
@@ -69,7 +70,12 @@ public final class IngestSender implements Runnable {
         if (batch.isEmpty()) {
             return;
         }
-        if (client.sendEvents(batch)) {
+        IngestClient.SendOutcome outcome = client.sendEventsOutcome(batch);
+        if (outcome == IngestClient.SendOutcome.OK) {
+            return;
+        }
+        if (outcome == IngestClient.SendOutcome.PERMANENT) {
+            warnPermanent("ingest.permanent_rejection", batch.size(), "event(s)");
             return;
         }
         if (!diskBuffer.appendAll(batch)) {
@@ -92,7 +98,12 @@ public final class IngestSender implements Runnable {
         if (batch.isEmpty()) {
             return;
         }
-        if (client.sendHeartbeats(batch)) {
+        IngestClient.SendOutcome outcome = client.sendHeartbeatsOutcome(batch);
+        if (outcome == IngestClient.SendOutcome.OK) {
+            return;
+        }
+        if (outcome == IngestClient.SendOutcome.PERMANENT) {
+            warnPermanent("ingest.heartbeat_rejected", batch.size(), "heartbeat(s)");
             return;
         }
         int restored = 0;
@@ -158,5 +169,11 @@ public final class IngestSender implements Runnable {
         if (warnings != null) {
             warnings.warn(reason, message);
         }
+    }
+
+    /** Terminal 4xx: drop the batch with one rate-limited warning, never re-buffer it. */
+    private void warnPermanent(String reason, int count, String unit) {
+        warn(reason, "Discarded " + count + " " + unit
+                + " permanently rejected by the ingest API; fix the payload before retrying");
     }
 }
