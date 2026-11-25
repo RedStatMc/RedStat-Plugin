@@ -26,6 +26,20 @@ import java.util.concurrent.atomic.AtomicBoolean;
  */
 public final class IngestClient {
 
+    /**
+     * Classification of a send attempt. Permanent rejections (4xx other than
+     * 401/403/429) must not be buffered or retried: the API will reject the same
+     * payload forever. Every other failure stays retryable/durable.
+     */
+    public enum SendOutcome {
+        OK,
+        RETRYABLE,
+        PERMANENT,
+        AUTH,
+        NO_KEY,
+        BAD_URL
+    }
+
     /** Result of {@code GET /v1/ingest/validate}. */
     public record ValidationResult(
             boolean success,
@@ -52,6 +66,7 @@ public final class IngestClient {
     private volatile String key;
     private final AtomicBoolean keyInvalid = new AtomicBoolean(false);
     private final AtomicBoolean invalidWarned = new AtomicBoolean(false);
+    private final AtomicBoolean permanentFailure = new AtomicBoolean(false);
     private volatile ValidationResult cachedValidation;
     private volatile String lastResult = "not_attempted";
 
@@ -79,6 +94,7 @@ public final class IngestClient {
         key = normalized;
         keyInvalid.set(false);
         invalidWarned.set(false);
+        permanentFailure.set(false);
         cachedValidation = null;
         lastResult = "key_changed";
     }
@@ -86,6 +102,14 @@ public final class IngestClient {
     /** True after a 401/403, until {@link #setKey(String)} is called with a new key. */
     public boolean isKeyInvalid() {
         return keyInvalid.get();
+    }
+
+    /**
+     * True when the most recent batch was rejected permanently (a 4xx other than
+     * 401/403/429). Such a batch must be discarded, not buffered or retried.
+     */
+    public boolean isPermanentFailure() {
+        return permanentFailure.get();
     }
 
     /** Key-free description of the most recent outcome, for {@code /redstat status}. */
@@ -142,37 +166,64 @@ public final class IngestClient {
 
     /** POST {@code /v1/ingest/events} with the canonical {@code {"events":[...]}} envelope. */
     public boolean sendEvents(List<RedstatEvent> events) {
+        return sendEventsOutcome(events) == SendOutcome.OK;
+    }
+
+    /** Same as {@link #sendEvents(List)} but keeps the failure classification. */
+    public SendOutcome sendEventsOutcome(List<RedstatEvent> events) {
+        permanentFailure.set(false);
         if (events == null || events.isEmpty()) {
-            return true;
+            return SendOutcome.OK;
         }
         if (!usableKey()) {
-            return false;
+            return keyInvalid.get() ? SendOutcome.AUTH : SendOutcome.NO_KEY;
         }
         return postWithRetry("/v1/ingest/events", new EventBatch(events).toJson());
     }
 
     /** POST {@code /v1/ingest/heartbeat} once per sample (the API takes one sample). */
     public boolean sendHeartbeats(List<HeartbeatSample> samples) {
+        return sendHeartbeatsOutcome(samples) == SendOutcome.OK;
+    }
+
+    /** Same as {@link #sendHeartbeats(List)} but keeps the failure classification. */
+    public SendOutcome sendHeartbeatsOutcome(List<HeartbeatSample> samples) {
+        permanentFailure.set(false);
         if (samples == null || samples.isEmpty()) {
-            return true;
+            return SendOutcome.OK;
         }
         if (!usableKey()) {
-            return false;
+            return keyInvalid.get() ? SendOutcome.AUTH : SendOutcome.NO_KEY;
         }
-        boolean allOk = true;
+        boolean anyRequeueable = false;
+        boolean anyPermanent = false;
         for (HeartbeatSample sample : samples) {
             if (sample == null) {
                 continue;
             }
             if (keyInvalid.get()) {
-                allOk = false;
+                anyRequeueable = true;
                 break;
             }
-            if (!postWithRetry("/v1/ingest/heartbeat", sample.toJson())) {
-                allOk = false;
+            SendOutcome outcome = postWithRetry("/v1/ingest/heartbeat", sample.toJson());
+            if (outcome == SendOutcome.OK) {
+                continue;
+            }
+            if (outcome == SendOutcome.PERMANENT) {
+                anyPermanent = true;
+            } else {
+                // Auth, retryable or transport failures must keep the whole batch
+                // durable; a retryable sample must never be dropped with a 4xx one.
+                anyRequeueable = true;
+                if (outcome == SendOutcome.AUTH) {
+                    break;
+                }
             }
         }
-        return allOk;
+        if (anyRequeueable) {
+            return SendOutcome.RETRYABLE;
+        }
+        return anyPermanent ? SendOutcome.PERMANENT : SendOutcome.OK;
     }
 
     private boolean usableKey() {
@@ -187,14 +238,14 @@ public final class IngestClient {
         return true;
     }
 
-    private boolean postWithRetry(String path, String body) {
+    private SendOutcome postWithRetry(String path, String body) {
         final URI target;
         try {
             target = url(path);
         } catch (RuntimeException e) {
             lastResult = "invalid_base_url";
             warn("ingest.base_url", "Ingest base URL is invalid; events will be buffered locally");
-            return false;
+            return SendOutcome.BAD_URL;
         }
         Map<String, String> headers = jsonHeaders();
         int attempts = retry.maxAttempts();
@@ -205,11 +256,11 @@ public final class IngestClient {
                 int status = response.status();
                 if (status >= 200 && status < 300) {
                     lastResult = "http_" + status;
-                    return true;
+                    return SendOutcome.OK;
                 }
                 if (status == 401 || status == 403) {
                     markKeyInvalid(status);
-                    return false;
+                    return SendOutcome.AUTH;
                 }
                 String outcome = "http_" + status;
                 if (status == 429 || status >= 500) {
@@ -220,12 +271,15 @@ public final class IngestClient {
                     }
                     warn("ingest.send_failed", "Ingest request failed (" + outcome + ") after "
                             + attempts + " attempt(s); events will be buffered locally");
-                    return false;
+                    return SendOutcome.RETRYABLE;
                 }
+                // 400/404/405/409/422/...: the payload itself is invalid. Retrying
+                // or re-buffering it can never succeed, so mark it terminal.
                 lastResult = outcome;
-                warn("ingest.rejected", "Ingest request rejected (" + outcome
-                        + "); events will be buffered locally");
-                return false;
+                permanentFailure.set(true);
+                warn("ingest.rejected", "Ingest request permanently rejected (" + outcome
+                        + "); the payload will be discarded, not buffered or retried");
+                return SendOutcome.PERMANENT;
             } catch (IOException | RuntimeException e) {
                 lastResult = "network";
                 if (attempt < attempts) {
@@ -235,10 +289,10 @@ public final class IngestClient {
                 warn("ingest.send_failed", "Ingest request failed ("
                         + e.getClass().getSimpleName() + ") after " + attempts
                         + " attempt(s); events will be buffered locally");
-                return false;
+                return SendOutcome.RETRYABLE;
             }
         }
-        return false;
+        return SendOutcome.RETRYABLE;
     }
 
     private void markKeyInvalid(int status) {
