@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.0
+
+- Join events may now include the player's connection address when
+  `capture.ip=true` (default). The API uses it only for country attribution;
+  it is never logged and is visible only to workspace owners/admins.
+- `RedstatEvent.toJson()` omits the address for quit events and when capture is
+  disabled; the disk buffer preserves it across retries.
+- Requires the updated web API that accepts the `ip` field.
+
 ## 1.0.1
 
 - Compatibility verified against the live web API with a repeatable check
