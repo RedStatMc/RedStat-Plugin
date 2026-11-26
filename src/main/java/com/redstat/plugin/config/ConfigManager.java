@@ -21,6 +21,7 @@ public final class ConfigManager {
     static {
         DEFAULTS.put("api.base-url", "https://api.example.com");
         DEFAULTS.put("api.key", "");
+        DEFAULTS.put("capture.ip", true);
         DEFAULTS.put("ingest.batch-size", 100);
         DEFAULTS.put("ingest.flush-interval-seconds", 5);
         DEFAULTS.put("retry.max-attempts", 5);
@@ -107,6 +108,11 @@ public final class ConfigManager {
     /** The raw API key. NEVER include this in a log message or command response. */
     public String getApiKey() {
         return getString("api.key");
+    }
+
+    /** Whether the join listener may read the player's IP for country attribution. */
+    public boolean isCaptureIp() {
+        return getBoolean("capture.ip");
     }
 
     /** A short masked prefix suitable for {@code /redstat status}. */

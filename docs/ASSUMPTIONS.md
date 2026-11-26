@@ -17,6 +17,9 @@
   the API's `app.common.domains.normalize_domain`) and sends that value. The API
   normalizes again when it creates a `Domain` row, and its `EventIn` validator
   strips `domain` from every non-`join` event.
+- `ip` is a new optional canonical `EventIn` field (`@SerializedName("ip")`),
+  join-only and omitted by Gson when null. It is read from the player's socket
+  address, never from the handshake hostname, and never logged.
 - `occurred_at` is an ISO-8601 UTC timestamp. `event_id` is a unique UUID per
   event, generated once at capture time and retained across retries and disk
   buffering so the API's dedupe works.
@@ -74,7 +77,17 @@
 - Disk buffer has a hard size cap; when full, the oldest events are dropped first
   and a rate-limited warning is emitted. Dropped events are counted and reported
   in `/redstat status`.
-- No IP addresses, chat content or inventory data are ever captured.
+- **Reversed decision (2026-11-26):** the earlier "never capture IP" rule no
+  longer applies. With `capture.ip=true` (default), the join listener reads
+  only `player.getAddress()` → `InetSocketAddress.getAddress().getHostAddress()`
+  and attaches the resulting IP to the join event's canonical `ip` field for
+  country attribution. It is never logged, never placed in metadata and is
+  always null on quit events. Setting `capture.ip=false` omits the field
+  entirely. Chat content and inventory data are still never captured.
+- The IP is visible in RedStatMc only to workspace owners/admins; other roles
+  see country but not IP. No third-party geolocation service is called by the
+  plugin; the API resolves country from the IP if a local GeoIP database is
+  configured.
 
 ## Testing
 

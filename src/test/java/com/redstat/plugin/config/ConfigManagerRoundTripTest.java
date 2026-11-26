@@ -51,6 +51,7 @@ class ConfigManagerRoundTripTest {
         manager.set("api.key", "sk-abcdefghijklmnopqrstuvwxyz0123456789");
         manager.set("api.base-url", "https://ingest.example.org");
         manager.set("ingest.batch-size", 250);
+        manager.set("capture.ip", false);
         manager.set("debug", true);
         manager.save();
         assertEquals(2, saves.get());
@@ -59,6 +60,7 @@ class ConfigManagerRoundTripTest {
         assertEquals("sk-abcdefghijklmnopqrstuvwxyz0123456789", reloaded.getString("api.key"));
         assertEquals("https://ingest.example.org", reloaded.getString("api.base-url"));
         assertEquals(250, reloaded.getInt("ingest.batch-size"));
+        assertFalse(reloaded.getBoolean("capture.ip"));
         assertTrue(reloaded.getBoolean("debug"));
 
         ConfigManager reloadedManager = new ConfigManager(
@@ -66,6 +68,7 @@ class ConfigManagerRoundTripTest {
         assertEquals("sk-abcdefghijklmnopqrstuvwxyz0123456789", reloadedManager.getApiKey());
         assertEquals("https://ingest.example.org", reloadedManager.getBaseUrl());
         assertEquals(250, reloadedManager.getBatchSize());
+        assertFalse(reloadedManager.isCaptureIp());
         assertTrue(reloadedManager.isDebug());
     }
 
@@ -98,6 +101,7 @@ class ConfigManagerRoundTripTest {
 
         assertEquals("https://api.example.com", fromDisk.getBaseUrl());
         assertEquals("", fromDisk.getApiKey());
+        assertTrue(fromDisk.isCaptureIp());
         assertEquals(100, fromDisk.getBatchSize());
         assertEquals(5, fromDisk.getFlushIntervalSeconds());
         assertEquals(5, fromDisk.getMaxAttempts());

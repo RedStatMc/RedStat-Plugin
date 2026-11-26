@@ -41,6 +41,7 @@ class ConfigManagerTest {
     void defaultsAreLoadedAndSaved() {
         assertEquals("https://api.example.com", manager.getBaseUrl());
         assertEquals("", manager.getApiKey());
+        assertTrue(manager.isCaptureIp());
         assertEquals(100, manager.getBatchSize());
         assertEquals(5, manager.getFlushIntervalSeconds());
         assertEquals(5, manager.getMaxAttempts());
@@ -68,6 +69,15 @@ class ConfigManagerTest {
         assertEquals("abcd1234secret", manager.getApiKey());
         assertTrue(manager.getMaskedApiKey().startsWith("abcd"));
         assertFalse(manager.getMaskedApiKey().contains("secret"));
+    }
+
+    @Test
+    void captureIpCanBeDisabledByConfig() {
+        manager.set("capture.ip", false);
+        assertFalse(manager.isCaptureIp());
+
+        config.set("capture.ip", true);
+        assertTrue(manager.isCaptureIp());
     }
 
     @Test

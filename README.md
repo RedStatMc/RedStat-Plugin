@@ -1,8 +1,9 @@
 # Redstat — Minecraft plugin
 
-Privacy-preserving server telemetry for RedStatMc. Captures event type, player
-UUID, session ID, timestamp and (on join) the raw handshake hostname. It never
-collects IP addresses, chat content or inventory data.
+Privacy-conscious server telemetry for RedStatMc. Captures event type, player
+UUID, session ID, timestamp and (on join) the normalized handshake hostname.
+When `capture.ip` is enabled (the default), a join also carries the player's
+IP for country attribution. Chat content and inventory data are never collected.
 
 Requires **Java 21** and a Paper-compatible 1.21+ server (Folia is supported via
 reflective scheduler detection). This module targets Paper API 1.21.4 and uses
@@ -43,6 +44,7 @@ to `com.redstat.plugin.shaded.gson` so it cannot clash with other plugins.
 | --- | --- | --- |
 | `api.base-url` | `https://api.example.com` | Base URL of the RedStat ingest API. |
 | `api.key` | `''` | API key sent as `X-API-Key`. Set with `/redstat setkey`. |
+| `capture.ip` | `true` | Capture the player's join IP for country attribution; set `false` to opt out. |
 | `ingest.batch-size` | `100` | Max events per POST (API cap is 1000). |
 | `ingest.flush-interval-seconds` | `5` | How often queued events are flushed. |
 | `retry.max-attempts` | `5` | Max attempts per batch, including the first. |
@@ -50,7 +52,16 @@ to `com.redstat.plugin.shaded.gson` so it cannot clash with other plugins.
 | `buffer.max-size-mb` | `8` | Hard cap for the on-disk buffer. |
 | `warnings.rate-limit-seconds` | `60` | At most one warning per reason per window. |
 | `heartbeat.interval-seconds` | `30` | Online-count heartbeat interval. |
-| `debug` | `false` | Verbose diagnostics; never logs the API key. |
+| `debug` | `false` | Verbose diagnostics; never logs the API key or player IP. |
+
+## Privacy note
+
+The IP sent on join is used only to attribute a country to the player. It is
+never written to plugin logs, never added to event metadata and is not sent on
+quit events. In RedStatMc it is visible only to workspace owners/admins; other
+roles can see the country but not the IP. Operators who do not want IP
+collection can set `capture.ip: false` in `config.yml`; the field is then
+omitted entirely.
 
 ## Compatibility
 

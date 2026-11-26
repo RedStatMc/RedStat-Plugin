@@ -272,6 +272,16 @@ public final class DiskBuffer {
                 domain = domainElement.getAsString();
             }
 
+            // IP is join-only; preserve it across disk buffering so a retried
+            // join still carries the country-attribution field. Never logged.
+            String ip = null;
+            if ("join".equals(type)) {
+                JsonElement ipElement = object.get("ip");
+                if (ipElement != null && ipElement.isJsonPrimitive()) {
+                    ip = ipElement.getAsString();
+                }
+            }
+
             Map<String, Object> metadata = Map.of();
             JsonElement metadataElement = object.get("metadata");
             if (metadataElement != null && metadataElement.isJsonObject()) {
@@ -282,7 +292,7 @@ public final class DiskBuffer {
                 }
             }
             return new RedstatEvent(type, eventId, playerUuid, sessionId,
-                    occurredAt, domain, metadata);
+                    occurredAt, domain, metadata, ip);
         } catch (RuntimeException e) {
             return null;
         }

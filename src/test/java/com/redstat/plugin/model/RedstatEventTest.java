@@ -9,6 +9,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RedstatEventTest {
@@ -16,7 +17,7 @@ class RedstatEventTest {
     private static final String OCCURRED_AT = "2026-11-23T12:34:56.789Z";
 
     @Test
-    void jsonUsesExactSpecFieldNamesAndNeverHasIp() {
+    void jsonUsesExactSpecFieldNamesAndOmitsNullIp() {
         RedstatEvent event = new RedstatEvent(
                 "join", "e-1", "11111111-1111-1111-1111-111111111111",
                 "session-1", OCCURRED_AT, "play.example.com", Map.of("via", "proxy"));
@@ -35,6 +36,42 @@ class RedstatEventTest {
         assertFalse(object.has("ip"));
         assertFalse(object.has("IP"));
         assertFalse(json.contains("\"ip\""));
+    }
+
+    @Test
+    void joinWithIpSerializesOptionalIpField() {
+        RedstatEvent event = new RedstatEvent(
+                "join", "e-ip", "11111111-1111-1111-1111-111111111111",
+                "session-1", OCCURRED_AT, "play.example.com", "203.0.113.42",
+                Map.of("via", "proxy"));
+
+        JsonObject object = JsonParser.parseString(event.toJson()).getAsJsonObject();
+
+        assertEquals("203.0.113.42", object.get("ip").getAsString());
+        assertEquals("proxy", object.getAsJsonObject("metadata").get("via").getAsString());
+        assertFalse(event.metadata().isEmpty());
+    }
+
+    @Test
+    void ipv6AndQuitEventsUseTheIpContract() {
+        RedstatEvent ipv6 = new RedstatEvent(
+                "join", "e-ip6", "33333333-3333-3333-3333-333333333333",
+                "session-6", OCCURRED_AT, null, "2001:db8::1", Map.of());
+        assertEquals("2001:db8::1",
+                JsonParser.parseString(ipv6.toJson()).getAsJsonObject().get("ip").getAsString());
+
+        RedstatEvent quit = new RedstatEvent(
+                "quit", "e-2", "22222222-2222-2222-2222-222222222222",
+                "session-2", OCCURRED_AT, null, Map.of());
+        JsonObject object = JsonParser.parseString(quit.toJson()).getAsJsonObject();
+        assertFalse(object.has("ip"));
+        assertTrue(!object.has("domain") || object.get("domain").isJsonNull());
+
+        RedstatEvent forcedQuitIp = new RedstatEvent(
+                "quit", "e-4", "22222222-2222-2222-2222-222222222222",
+                "session-2", OCCURRED_AT, null, "203.0.113.99", Map.of());
+        assertNull(forcedQuitIp.ip());
+        assertFalse(JsonParser.parseString(forcedQuitIp.toJson()).getAsJsonObject().has("ip"));
     }
 
     @Test
