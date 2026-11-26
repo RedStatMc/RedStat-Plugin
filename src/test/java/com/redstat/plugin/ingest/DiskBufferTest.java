@@ -19,6 +19,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class DiskBufferTest {
@@ -95,6 +96,32 @@ class DiskBufferTest {
         assertEquals(0L, Files.size(file));
         assertEquals(1, capture.messages().stream()
                 .filter(message -> message.contains("malformed")).count());
+    }
+
+    @Test
+    void bufferedJoinKeepsIpAndBufferedQuitNeverGetsOne() throws IOException {
+        DiskBuffer writer = new DiskBuffer(file, 1024L * 1024L, capture.warnings());
+        RedstatEvent join = new RedstatEvent("join", "ip-join",
+                "00000000-0000-0000-0000-000000000001", "session-ip",
+                "2026-01-01T00:00:00Z", "hub.example.test", "203.0.113.9", Map.of());
+        RedstatEvent quit = new RedstatEvent("quit", "ip-quit",
+                "00000000-0000-0000-0000-000000000001", "session-ip",
+                "2026-01-01T00:01:00Z", null, Map.of());
+        assertTrue(writer.appendAll(List.of(join, quit)));
+
+        // A hand-edited quit with an ip must be stripped on the way back in.
+        String raw = Files.readString(file, StandardCharsets.UTF_8);
+        Files.writeString(file, raw.replace("\"type\":\"quit\"", "\"type\":\"quit\",\"ip\":\"203.0.113.9\""),
+                StandardCharsets.UTF_8);
+
+        DiskBuffer reader = new DiskBuffer(file, 1024L * 1024L, capture.warnings());
+        reader.reload();
+
+        List<RedstatEvent> requeued = EventQueue.instance().drain(10);
+        assertEquals(2, requeued.size());
+        assertEquals("203.0.113.9", requeued.get(0).ip());
+        assertNull(requeued.get(1).ip());
+        assertTrue(capture.messages().stream().noneMatch(message -> message.contains("203.0.113.9")));
     }
 
     @Test

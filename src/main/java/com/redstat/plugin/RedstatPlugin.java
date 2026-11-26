@@ -51,7 +51,7 @@ public final class RedstatPlugin extends JavaPlugin {
         // AGENT A: register listeners (PlayerJoin/PlayerQuit, handshake domain, server lifecycle)
         // here using config(), warnings(), scheduler() and capture queue APIs.
         getServer().getPluginManager().registerEvents(
-                new PlayerCaptureListener(EventQueue.instance(), warnings()), this);
+                new PlayerCaptureListener(EventQueue.instance(), warnings(), config), this);
         HandshakeCaptureListener.register(this);
         // AGENT B: create the ingest client/batcher and register its timer via
         // scheduler().runTimerAsync(...) here.

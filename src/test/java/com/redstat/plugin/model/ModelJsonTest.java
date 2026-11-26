@@ -17,9 +17,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Ingest contract serialization: exact snake_case names, nullable domain,
- * Gson parse-back equality, and a hard guarantee that no privacy-sensitive
- * fields (IP/chat/inventory) are ever emitted.
+ * Ingest contract serialization: exact snake_case names, nullable domain and
+ * optional join-only ip, Gson parse-back equality, and a hard guarantee that
+ * chat/inventory/address fields are never emitted. IP is only sent in the
+ * dedicated {@code ip} field of join events.
  */
 class ModelJsonTest {
 
@@ -34,7 +35,7 @@ class ModelJsonTest {
 
     private static void assertNoForbiddenFields(String json) {
         String lower = json.toLowerCase(Locale.ROOT);
-        for (String forbidden : List.of("\"ip\"", "\"chat\"", "\"inventory\"",
+        for (String forbidden : List.of("\"chat\"", "\"inventory\"",
                 "\"address\"", "\"message\"", "\"item\"")) {
             assertFalse(lower.contains(forbidden), () -> "forbidden field in JSON: " + forbidden);
         }
@@ -72,6 +73,33 @@ class ModelJsonTest {
         assertTrue(!object.has("domain") || object.get("domain").isJsonNull());
         assertEquals(event, GSON.fromJson(json, RedstatEvent.class));
         assertNoForbiddenFields(json);
+    }
+
+    @Test
+    void joinWithIpHasExactFieldsAndRoundTrips() {
+        RedstatEvent event = new RedstatEvent("join", "e-ip",
+                "11111111-1111-1111-1111-111111111111", "session-ip",
+                OCCURRED_AT, "play.example.com", "198.51.100.7", Map.of());
+
+        String json = event.toJson();
+        JsonObject object = JsonParser.parseString(json).getAsJsonObject();
+
+        assertEquals(Set.of("type", "event_id", "player_uuid", "session_id",
+                "occurred_at", "domain", "metadata", "ip"), object.keySet());
+        assertEquals("198.51.100.7", object.get("ip").getAsString());
+        assertEquals(event, GSON.fromJson(json, RedstatEvent.class));
+        assertNoForbiddenFields(json);
+    }
+
+    @Test
+    void quitNeverHasAnIpFieldEvenWhenConstructedWithNull() {
+        RedstatEvent quit = new RedstatEvent("quit", "e-q",
+                "22222222-2222-2222-2222-222222222222", "session-q",
+                OCCURRED_AT, null, Map.of(), null);
+
+        JsonObject object = JsonParser.parseString(quit.toJson()).getAsJsonObject();
+        assertFalse(object.has("ip"));
+        assertEquals(quit, GSON.fromJson(quit.toJson(), RedstatEvent.class));
     }
 
     @Test
