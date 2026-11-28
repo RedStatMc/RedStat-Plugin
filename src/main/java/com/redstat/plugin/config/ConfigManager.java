@@ -29,6 +29,15 @@ public final class ConfigManager {
         DEFAULTS.put("buffer.max-size-mb", 8);
         DEFAULTS.put("warnings.rate-limit-seconds", 60);
         DEFAULTS.put("heartbeat.interval-seconds", 30);
+        DEFAULTS.put("performance.enabled", true);
+        DEFAULTS.put("performance.interval-summary-seconds", 15);
+        DEFAULTS.put("performance.interval-jvm-seconds", 15);
+        DEFAULTS.put("performance.interval-gc-seconds", 30);
+        DEFAULTS.put("performance.interval-world-seconds", 60);
+        DEFAULTS.put("performance.interval-chunk-seconds", 60);
+        DEFAULTS.put("performance.advanced.enabled", false);
+        DEFAULTS.put("performance.entities.enabled", true);
+        DEFAULTS.put("performance.chunks.enabled", true);
         DEFAULTS.put("debug", false);
     }
 
@@ -150,6 +159,45 @@ public final class ConfigManager {
 
     public long getHeartbeatIntervalSeconds() {
         return getLong("heartbeat.interval-seconds");
+    }
+
+    // ---- Performance telemetry --------------------------------------------
+
+    public boolean isPerformanceEnabled() {
+        return getBoolean("performance.enabled");
+    }
+
+    public long getPerformanceIntervalSummarySeconds() {
+        return getLong("performance.interval-summary-seconds");
+    }
+
+    public long getPerformanceIntervalJvmSeconds() {
+        return getLong("performance.interval-jvm-seconds");
+    }
+
+    public long getPerformanceIntervalGcSeconds() {
+        return getLong("performance.interval-gc-seconds");
+    }
+
+    public long getPerformanceIntervalWorldSeconds() {
+        return getLong("performance.interval-world-seconds");
+    }
+
+    public long getPerformanceIntervalChunkSeconds() {
+        return getLong("performance.interval-chunk-seconds");
+    }
+
+    /** Master gate for per-world, per-entity and per-chunk collection. */
+    public boolean isPerformanceAdvancedEnabled() {
+        return getBoolean("performance.advanced.enabled");
+    }
+
+    public boolean isPerformanceEntitiesEnabled() {
+        return getBoolean("performance.entities.enabled");
+    }
+
+    public boolean isPerformanceChunksEnabled() {
+        return getBoolean("performance.chunks.enabled");
     }
 
     public boolean isDebug() {

@@ -1,6 +1,7 @@
 package com.redstat.plugin.commands;
 
 import com.redstat.plugin.config.ConfigManager;
+import com.redstat.plugin.performance.PerformanceScheduler;
 import com.redstat.plugin.queue.EventQueue;
 import com.redstat.plugin.queue.HeartbeatQueue;
 import com.redstat.plugin.scheduler.Scheduler;
@@ -24,11 +25,18 @@ public final class RedstatCommand implements CommandExecutor {
     private final ConfigManager config;
     private final Scheduler scheduler;
     private final Plugin plugin;
+    private final PerformanceScheduler performance;
 
     public RedstatCommand(ConfigManager config, Scheduler scheduler, Plugin plugin) {
+        this(config, scheduler, plugin, null);
+    }
+
+    public RedstatCommand(ConfigManager config, Scheduler scheduler, Plugin plugin,
+                          PerformanceScheduler performance) {
         this.config = config;
         this.scheduler = scheduler;
         this.plugin = plugin;
+        this.performance = performance;
     }
 
     @Override
@@ -41,6 +49,7 @@ public final class RedstatCommand implements CommandExecutor {
         switch (args[0].toLowerCase(Locale.ROOT)) {
             case "setkey" -> setKey(sender, args);
             case "status" -> status(sender);
+            case "performance" -> performanceStatus(sender);
             case "reload" -> reload(sender);
             case "help" -> usage(sender);
             default -> {
@@ -94,6 +103,29 @@ public final class RedstatCommand implements CommandExecutor {
                 + ", debug=" + config.isDebug());
     }
 
+    private void performanceStatus(CommandSender sender) {
+        if (!sender.hasPermission(USE) && !sender.hasPermission(ADMIN)) {
+            sender.sendMessage("You need the " + USE + " permission to view performance status.");
+            return;
+        }
+        if (performance == null) {
+            sender.sendMessage("Performance telemetry is not available yet.");
+            return;
+        }
+        sender.sendMessage("Redstat performance:");
+        sender.sendMessage("  Enabled: " + performance.enabled()
+                + ", platform: " + performance.platform()
+                + ", advanced: " + config.isPerformanceAdvancedEnabled());
+        sender.sendMessage("  Intervals: summary=" + performance.summaryIntervalSeconds() + "s"
+                + ", jvm=" + config.getPerformanceIntervalJvmSeconds() + "s"
+                + ", gc=" + config.getPerformanceIntervalGcSeconds() + "s"
+                + ", world=" + config.getPerformanceIntervalWorldSeconds() + "s"
+                + ", chunk=" + config.getPerformanceIntervalChunkSeconds() + "s");
+        sender.sendMessage("  Queue: pending=" + performance.queued()
+                + ", sent=" + performance.sent() + ", dropped=" + performance.dropped());
+        // No API key, player identity or IP is ever printed here.
+    }
+
     private void reload(CommandSender sender) {
         if (!sender.hasPermission(ADMIN)) {
             sender.sendMessage("You need the " + ADMIN + " permission to reload configuration.");
@@ -108,6 +140,7 @@ public final class RedstatCommand implements CommandExecutor {
         sender.sendMessage("Redstat commands:");
         sender.sendMessage("  /redstat setkey <key>   - set the API key (" + ADMIN + ")");
         sender.sendMessage("  /redstat status          - show status (" + USE + ")");
+        sender.sendMessage("  /redstat performance     - show performance telemetry status (" + USE + ")");
         sender.sendMessage("  /redstat reload          - reload config (" + ADMIN + ")");
         sender.sendMessage("  /redstat help            - show this help");
     }

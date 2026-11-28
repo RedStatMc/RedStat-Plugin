@@ -10,7 +10,7 @@ website: https://redstatmc.com
 commands:
   redstat:
     description: Manage Redstat telemetry (status, API key, reload).
-    usage: /<command> <status|setkey|reload|help>
+    usage: /<command> <status|performance|setkey|reload|help>
     aliases: [rs]
 
 permissions:
