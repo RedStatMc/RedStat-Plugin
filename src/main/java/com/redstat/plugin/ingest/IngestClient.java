@@ -8,6 +8,8 @@ import com.google.gson.reflect.TypeToken;
 import com.redstat.plugin.logging.WarningLogger;
 import com.redstat.plugin.model.EventBatch;
 import com.redstat.plugin.model.HeartbeatSample;
+import com.redstat.plugin.model.PerformanceBatch;
+import com.redstat.plugin.model.PerformanceSample;
 import com.redstat.plugin.model.RedstatEvent;
 
 import java.io.IOException;
@@ -224,6 +226,34 @@ public final class IngestClient {
             return SendOutcome.RETRYABLE;
         }
         return anyPermanent ? SendOutcome.PERMANENT : SendOutcome.OK;
+    }
+
+    /** POST {@code /v1/ingest/performance} with the {@code {"samples":[...]}} envelope. */
+    public SendOutcome sendPerformance(List<PerformanceSample> samples) {
+        if (samples == null || samples.isEmpty()) {
+            return SendOutcome.OK;
+        }
+        return postJson("/v1/ingest/performance", PerformanceBatch.toJson(samples));
+    }
+
+    /**
+     * Generic authenticated JSON POST for additional ingest endpoints. It uses
+     * the same key validation, URL handling, retry policy, classification and
+     * rate-limited warnings as events/heartbeats; no transport logic is copied.
+     *
+     * @param path absolute ingest path starting with {@code /}
+     * @param body serialized JSON body
+     */
+    public SendOutcome postJson(String path, String body) {
+        permanentFailure.set(false);
+        if (path == null || !path.startsWith("/")) {
+            lastResult = "bad_path";
+            return SendOutcome.BAD_URL;
+        }
+        if (!usableKey()) {
+            return keyInvalid.get() ? SendOutcome.AUTH : SendOutcome.NO_KEY;
+        }
+        return postWithRetry(path, body == null ? "" : body);
     }
 
     private boolean usableKey() {

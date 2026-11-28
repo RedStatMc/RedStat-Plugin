@@ -52,7 +52,35 @@ to `com.redstat.plugin.shaded.gson` so it cannot clash with other plugins.
 | `buffer.max-size-mb` | `8` | Hard cap for the on-disk buffer. |
 | `warnings.rate-limit-seconds` | `60` | At most one warning per reason per window. |
 | `heartbeat.interval-seconds` | `30` | Online-count heartbeat interval. |
+| `performance.enabled` | `true` | Enable the performance telemetry subsystem. |
+| `performance.interval-summary-seconds` | `15` | Tick/JVM summary sample and upload interval. |
+| `performance.interval-jvm-seconds` | `15` | JVM/CPU/memory collection interval. |
+| `performance.interval-gc-seconds` | `30` | GC counter/delta collection interval. |
+| `performance.interval-world-seconds` | `60` | World/entity collection interval (advanced only). |
+| `performance.interval-chunk-seconds` | `60` | Chunk/block-entity collection interval (advanced only). |
+| `performance.advanced.enabled` | `false` | Master opt-in for per-world, entity and chunk collection. |
+| `performance.entities.enabled` | `true` | Entity breakdown when advanced collection is on. |
+| `performance.chunks.enabled` | `true` | Chunk/block-entity counts when advanced collection is on. |
 | `debug` | `false` | Verbose diagnostics; never logs the API key or player IP. |
+
+## Performance telemetry
+
+Performance samples go to `POST /v1/ingest/performance` as
+`{"samples":[...]}` through the same key-authenticated, retrying ingest
+transport as events and heartbeats. The payload is snake_case and contains only
+values the platform actually exposed. Paper reports server TPS, MSPT and a
+600-sample local tick-time ring buffer (P50/P95/P99, min/max, >50/100/250 ms
+spike counters). Folia reports **region TPS only** — a global TPS/MSPT is never
+fabricated. JVM heap/non-heap/metaspace, separate process/system CPU, GC
+deltas, online counts and availability metadata are included when available.
+
+World, entity and chunk collection is opt-in (`performance.advanced.enabled`),
+bounded and scheduled off the tick thread through the existing scheduler
+abstraction. It is skipped on Folia because cross-region reads from a global
+thread are unsafe; those fields are marked unavailable, not guessed. Samples
+are held in a bounded in-memory queue; API failures produce rate-limited
+warnings and leave the batch queued. Use `/redstat performance` for a safe
+status summary (never keys, IPs or player names).
 
 ## Privacy note
 

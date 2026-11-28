@@ -1,0 +1,73 @@
+package com.redstat.plugin.performance;
+
+import com.redstat.plugin.model.PerformanceSample;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.List;
+
+/**
+ * Small bounded queue of unsent samples. When full the oldest sample is
+ * dropped (and counted) so telemetry can never grow without limit. Failed
+ * sends remain at the head of the queue for the next attempt.
+ */
+public final class PerformanceSampleQueue {
+
+    private final int capacity;
+    private final Deque<PerformanceSample> samples = new ArrayDeque<>();
+    private long dropped;
+
+    public PerformanceSampleQueue(int capacity) {
+        if (capacity <= 0) {
+            throw new IllegalArgumentException("capacity must be > 0");
+        }
+        this.capacity = capacity;
+    }
+
+    /** Adds a sample, evicting the oldest entry when the queue is full. */
+    public synchronized boolean offer(PerformanceSample sample) {
+        if (sample == null) {
+            return false;
+        }
+        if (samples.size() >= capacity) {
+            samples.pollFirst();
+            dropped++;
+        }
+        return samples.addLast(sample);
+    }
+
+    /** Copies up to {@code max} head samples without removing them. */
+    public synchronized List<PerformanceSample> peek(int max) {
+        if (max <= 0 || samples.isEmpty()) {
+            return List.of();
+        }
+        List<PerformanceSample> result = new ArrayList<>(Math.min(max, samples.size()));
+        for (PerformanceSample sample : samples) {
+            if (result.size() >= max) {
+                break;
+            }
+            result.add(sample);
+        }
+        return result;
+    }
+
+    /** Removes the first {@code count} samples after a successful send. */
+    public synchronized void remove(int count) {
+        for (int i = 0; i < count && !samples.isEmpty(); i++) {
+            samples.pollFirst();
+        }
+    }
+
+    public synchronized int size() {
+        return samples.size();
+    }
+
+    public synchronized long droppedCount() {
+        return dropped;
+    }
+
+    public synchronized void clear() {
+        samples.clear();
+    }
+}

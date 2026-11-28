@@ -89,6 +89,44 @@
   plugin; the API resolves country from the IP if a local GeoIP database is
   configured.
 
+## Performance telemetry (2026-11-28)
+
+- The subsystem is additive: tick sampling, JVM/GC collection and the bounded
+  sample queue are independent of `join`/`quit` capture and the existing
+  heartbeat. Disabling `performance.enabled` registers no performance timers.
+- Paper uses `Bukkit.getTPS()` (1/5/15 minute windows), `Bukkit.getTickTimes()`
+  (nanoseconds → milliseconds) and `Bukkit.getAverageTickTime()`
+  (already milliseconds). Invalid, zero or non-finite values are omitted.
+- Folia has no global tick loop. `FoliaPerformanceProvider` reads
+  `Server#getRegionTPS(Location)` (or a no-argument variant) reflectively and
+  reports region TPS keyed by world/chunk coordinates. Global `tps_*`/`mspt`
+  fields are always absent. No world/entity state is read to find regions;
+  the default location source is empty, so region TPS is `unavailable` unless
+  a region-safe caller supplies locations.
+- Process CPU and system CPU are separate fields; unsupported values
+  (`NaN`/`-1`/missing method) are omitted, never derived from each other. GC
+  counters are sent as interval deltas, and long-event detection uses
+  `getLastGcInfo().getDuration()` only where the JDK exposes it.
+- `performance.advanced.enabled` is the master gate for per-world, entity and
+  chunk collection. `performance.entities.enabled` and
+  `performance.chunks.enabled` are sub-toggles. advanced collection is bounded
+  (at most 2000 categorized entities, 256 sampled chunks per world, 64/32
+  worlds) and runs via `Scheduler.runAsync`, never per tick. On Folia the
+  global-region scheduler executes on a tick thread, so the actual collection
+  and HTTP work is handed to the JDK common pool after the timer fires; no
+  performance work blocks a region tick.
+- On Folia, advanced collectors return `cross_region_collection_disabled_on_folia`
+  without touching world/entity state. This is deliberate: global-region async
+  tasks must not read another region's entities or chunks.
+- The payload contains only aggregate counts and stable availability tokens.
+  No API key, IP, UUID, player name, chat, inventory or hostname is ever added
+  to a performance sample or warning.
+- Transmission reuses `IngestClient` (`POST /v1/ingest/performance` with a
+  `{"samples":[...]}` envelope); there is no second HTTP implementation.
+  Samples live in a bounded queue (200) and are sent in batches of 20 at the
+  summary interval. A permanent 4xx discards the batch; other failures keep it
+  queued and emit rate-limited warnings. Best-effort flush happens on disable.
+
 ## Testing
 
 - Unit tests use the Paper/Folia API stubs available to Gradle (MockBukkit or a

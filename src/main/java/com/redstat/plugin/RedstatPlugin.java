@@ -10,6 +10,7 @@ import com.redstat.plugin.ingest.IngestSender;
 import com.redstat.plugin.ingest.JdkHttpTransport;
 import com.redstat.plugin.ingest.RetryPolicy;
 import com.redstat.plugin.logging.WarningLogger;
+import com.redstat.plugin.performance.PerformanceScheduler;
 import com.redstat.plugin.queue.EventQueue;
 import com.redstat.plugin.scheduler.Scheduler;
 import com.redstat.plugin.scheduler.SchedulerFactory;
@@ -31,6 +32,7 @@ public final class RedstatPlugin extends JavaPlugin {
     private IngestClient ingestClient;
     private DiskBuffer diskBuffer;
     private IngestSender ingestSender;
+    private PerformanceScheduler performanceScheduler;
 
     @Override
     public void onEnable() {
@@ -75,8 +77,12 @@ public final class RedstatPlugin extends JavaPlugin {
                 // Telemetry must never break the server.
             }
         });
+        // PERFORMANCE: additive telemetry subsystem; its own timers and bounded
+        // queue are independent of join/quit capture and the heartbeat timer.
+        performanceScheduler = new PerformanceScheduler(config, scheduler, warnings, ingestClient);
+        performanceScheduler.start();
         // AGENT C: register /redstat commands, permissions and the heartbeat timer here.
-        getCommand("redstat").setExecutor(new RedstatCommand(config, scheduler, this));
+        getCommand("redstat").setExecutor(new RedstatCommand(config, scheduler, this, performanceScheduler));
         // 20 server ticks per second; clamp to >= 1 so the timer period stays valid.
         long heartbeatTicks = Math.max(1L, config.getHeartbeatIntervalSeconds() * 20L);
         scheduler.runTimerAsync(new HeartbeatTask(warnings), heartbeatTicks, heartbeatTicks);
@@ -89,6 +95,9 @@ public final class RedstatPlugin extends JavaPlugin {
         // AGENT B: flush the last batch / close the HTTP client here (best effort).
         if (ingestSender != null) {
             ingestSender.drainToDiskBuffer();
+        }
+        if (performanceScheduler != null) {
+            performanceScheduler.stop();
         }
         // AGENT C: the Scheduler abstraction intentionally exposes no task handle.
         // The heartbeat is a repeating global-region/Bukkit timer owned by the
@@ -123,5 +132,10 @@ public final class RedstatPlugin extends JavaPlugin {
     /** Scheduled sender (also usable for a best-effort manual flush). */
     public IngestSender ingestSender() {
         return ingestSender;
+    }
+
+    /** Performance telemetry scheduler (may be absent during early startup). */
+    public PerformanceScheduler performanceScheduler() {
+        return performanceScheduler;
     }
 }
