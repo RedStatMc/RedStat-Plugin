@@ -44,7 +44,7 @@ public final class JvmMetricsCollector {
         try {
             Map<String, Object> out = new LinkedHashMap<>();
             if (memory != null) {
-                MemoryUsage heap = memory.getMemoryUsage();
+                MemoryUsage heap = memory.getHeapMemoryUsage();
                 if (heap != null) {
                     putLong(out, "heap_used_bytes", heap.getUsed());
                     putLong(out, "heap_committed_bytes", heap.getCommitted());
@@ -58,7 +58,7 @@ public final class JvmMetricsCollector {
                         }
                     }
                 }
-                MemoryUsage nonHeap = memory.getNonHeapUsage();
+                MemoryUsage nonHeap = memory.getNonHeapMemoryUsage();
                 if (nonHeap != null) {
                     putLong(out, "non_heap_used_bytes", nonHeap.getUsed());
                     putLong(out, "non_heap_committed_bytes", nonHeap.getCommitted());
@@ -128,7 +128,14 @@ public final class JvmMetricsCollector {
         }
         for (String name : methodNames) {
             try {
-                Method method = OperatingSystemMXBean.class.getMethod(name);
+                Method method;
+                try {
+                    method = OperatingSystemMXBean.class.getMethod(name);
+                } catch (NoSuchMethodException baseMissing) {
+                    // getSystemCpuLoad/getCpuLoad live on the JDK-specific
+                    // com.sun.management bean, not the java.lang.management one.
+                    method = bean.getClass().getMethod(name);
+                }
                 Object value = method.invoke(bean);
                 if (value instanceof Number number) {
                     double load = number.doubleValue();

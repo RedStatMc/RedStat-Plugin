@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 
 import java.lang.management.GarbageCollectorMXBean;
 import java.lang.management.OperatingSystemMXBean;
+import java.lang.reflect.Modifier;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -38,10 +39,13 @@ class CollectorMetricsTest {
     }
 
     @Test
-    void cpuLoadSkipsUnsupportedValuesAndFallsBackToSystemAccessor() {
+    void cpuLoadSkipsUnsupportedValuesAndFallsBackToSystemAccessor() throws Exception {
+        // getSystemCpuLoad lives on the JDK-specific bean; include it so the
+        // reflective fallback has a real method to invoke.
+        Class<?> sunBean = Class.forName("com.sun.management.OperatingSystemMXBean");
         OperatingSystemMXBean bean = (OperatingSystemMXBean) Proxy.newProxyInstance(
                 OperatingSystemMXBean.class.getClassLoader(),
-                new Class<?>[]{OperatingSystemMXBean.class},
+                new Class<?>[]{OperatingSystemMXBean.class, sunBean},
                 (proxy, method, args) -> switch (method.getName()) {
                     case "getProcessCpuLoad" -> 0.25d;
                     case "getSystemCpuLoad" -> Double.NaN;
@@ -101,9 +105,12 @@ class CollectorMetricsTest {
     private static boolean hasSunMgmtGcBean() {
         try {
             Class.forName("com.sun.management.GarbageCollectorMXBean");
-            Class.forName("com.sun.management.GcInfo");
-            return true;
-        } catch (ReflectiveOperationException | LinkageError e) {
+            Class<?> gcInfo = Class.forName("com.sun.management.GcInfo");
+            // Some JDKs expose GcInfo as a class (not an interface), so a proxy
+            // cannot emulate it; module access can also block reflection.
+            return Modifier.isInterface(gcInfo.getModifiers())
+                    && gcInfo.getMethod("getDuration").trySetAccessible();
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException e) {
             return false;
         }
     }

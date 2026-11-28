@@ -34,7 +34,8 @@ public final class PerformanceSampleQueue {
             samples.pollFirst();
             dropped++;
         }
-        return samples.addLast(sample);
+        samples.addLast(sample);
+        return true;
     }
 
     /** Copies up to {@code max} head samples without removing them. */

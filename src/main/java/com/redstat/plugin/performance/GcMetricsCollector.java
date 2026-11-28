@@ -107,11 +107,13 @@ public final class GcMetricsCollector {
         try {
             Class<?> extended = Class.forName("com.sun.management.GarbageCollectorMXBean");
             Method accessor;
-            if (extended.isInstance(bean)) {
-                accessor = extended.getMethod("getLastGcInfo");
-            } else {
+            try {
+                // The proxy's own method avoids JDK module-access restrictions.
                 accessor = bean.getClass().getMethod("getLastGcInfo");
+            } catch (NoSuchMethodException fallback) {
+                accessor = extended.getMethod("getLastGcInfo");
             }
+            accessor.trySetAccessible();
             Object info = accessor.invoke(bean);
             if (info == null) {
                 return null;
@@ -119,9 +121,11 @@ public final class GcMetricsCollector {
             Object duration;
             try {
                 Class<?> gcInfo = Class.forName("com.sun.management.GcInfo");
-                duration = gcInfo.isInstance(info)
-                        ? gcInfo.getMethod("getDuration").invoke(info)
-                        : info.getClass().getMethod("getDuration").invoke(info);
+                Method durationAccessor = gcInfo.isInstance(info)
+                        ? gcInfo.getMethod("getDuration")
+                        : info.getClass().getMethod("getDuration");
+                durationAccessor.trySetAccessible();
+                duration = durationAccessor.invoke(info);
             } catch (ReflectiveOperationException | LinkageError e) {
                 duration = info.getClass().getMethod("getDuration").invoke(info);
             }
