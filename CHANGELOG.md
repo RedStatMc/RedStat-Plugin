@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.1
+
+- Fixed a payload mismatch: performance samples now emit exactly the strict
+  `POST /v1/ingest/performance` schema (`occurred_at`, top-level
+  `platform`/`scope`, canonical `mspt_*`, `*_mb`, `cpu_*`, `gc`, `player`
+  `online`/`max`, `availability`, no `server`/`timestamp`/`world`/`entities`/
+  `chunks`, no in-section `available`/`reason`, no provider extras). Performance
+  telemetry now reaches the dashboard on servers connected for normal ingest.
+
 ## 1.2.0
 
 - Added a dedicated performance telemetry subsystem: bounded tick sampling with

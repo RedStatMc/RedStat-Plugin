@@ -21,6 +21,17 @@ public record PerformanceBatch(@SerializedName("samples") List<PerformanceSample
 
     /** Convenience for the ingest client: wrap a list and serialize in one call. */
     public static String toJson(List<PerformanceSample> samples) {
-        return new PerformanceBatch(samples).toJson();
+        return new PerformanceBatch(samples).toIngestJson();
+    }
+
+    /** Canonical ingest body: strict-schema-compatible `{ "samples": [...] }`. */
+    public String toIngestJson() {
+        com.google.gson.JsonObject root = new com.google.gson.JsonObject();
+        com.google.gson.JsonArray arr = new com.google.gson.JsonArray();
+        for (PerformanceSample sample : samples) {
+            arr.add(sample.toIngestJson());
+        }
+        root.add("samples", arr);
+        return GSON.toJson(root);
     }
 }
