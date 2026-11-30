@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.2.0
+
+- Added a dedicated performance telemetry subsystem: bounded tick sampling with
+  P50/P95/P99 and spike counters, JVM memory/CPU and GC deltas, configurable
+  world/entity/chunk collection, and batched transmission over the existing
+  authenticated, retried HTTP transport.
+- Paper uses official TPS/tick-time APIs. Folia uses region TPS where supported
+  and never fabricates a global TPS/MSPT. Advanced collection is opt-in and
+  scheduled off the tick thread; unsupported metrics are omitted with an
+  explicit reason.
+- Adds `/redstat performance` status and new `performance.*` config keys.
+- Requires the updated web API that accepts `POST /v1/ingest/performance`.
+  No real-server benchmark is claimed; see `docs/SUPPORT_MATRIX.md`.
+
 ## 1.1.0
 
 - Join events may now include the player's connection address when
