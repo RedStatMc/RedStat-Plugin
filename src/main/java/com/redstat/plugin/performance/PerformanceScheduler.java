@@ -86,6 +86,35 @@ public final class PerformanceScheduler {
         }
         // Batched transmission uses the summary interval; the queue is bounded.
         schedule(this::sendBatch, summary, summary);
+
+        // Send an initial sample immediately on startup, not only after the
+        // first full interval, so a freshly enabled server shows data at once.
+        offTick(this::runInitialCollectionSafely);
+    }
+
+    /** Collect once and send right after startup; never throws. */
+    private void runInitialCollectionSafely() {
+        try {
+            runInitialCollection();
+        } catch (RuntimeException | LinkageError e) {
+            warn("performance.initial_failed", "Initial performance collection could not run");
+        }
+    }
+
+    private void runInitialCollection() {
+        if (!running.get()) {
+            return;
+        }
+        try { sampleTickTimes(); } catch (RuntimeException | LinkageError e) { /* best effort */ }
+        try { collectJvm(); } catch (RuntimeException | LinkageError e) { /* best effort */ }
+        try { collectGc(); } catch (RuntimeException | LinkageError e) { /* best effort */ }
+        if (config.isPerformanceAdvancedEnabled()) {
+            try { collectWorld(); } catch (RuntimeException | LinkageError e) { /* best effort */ }
+            try { collectEntities(); } catch (RuntimeException | LinkageError e) { /* best effort */ }
+            try { collectChunks(); } catch (RuntimeException | LinkageError e) { /* best effort */ }
+        }
+        try { collectSummary(); } catch (RuntimeException | LinkageError e) { /* best effort */ }
+        sendBatchSafely();
     }
 
     /** Best-effort final flush on disable; never blocks the caller. */

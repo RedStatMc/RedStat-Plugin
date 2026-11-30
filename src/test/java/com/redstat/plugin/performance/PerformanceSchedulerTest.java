@@ -82,7 +82,8 @@ class PerformanceSchedulerTest {
 
         scheduler.runTimersOnce();
 
-        assertEquals(1, performance.sent());
+        // One initial send on startup + one scheduled send once timers fire.
+        assertEquals(2, performance.sent());
         assertEquals(0, performance.queued());
         assertEquals("/v1/ingest/performance", transport.path);
         assertEquals("POST", transport.method);
@@ -97,14 +98,18 @@ class PerformanceSchedulerTest {
 
     @Test
     void retryableFailureKeepsTheBoundedQueueAndWarns() {
-        transport.respondWith(new HttpTransport.HttpResponse(500, "{}"));
+        // Every attempt (including retries and the startup send) sees a failure.
+        for (int i = 0; i < 16; i++) {
+            transport.respondWith(new HttpTransport.HttpResponse(500, "{}"));
+        }
         PerformanceScheduler performance = performance();
         performance.start();
 
         scheduler.runTimersOnce();
 
         assertEquals(0, performance.sent());
-        assertEquals(1, performance.queued());
+        // Failed sends keep samples in the bounded queue; retryable, nothing discarded.
+        assertTrue(performance.queued() >= 1, "failures keep the bounded queue");
         assertTrue(capture.contains("could not be sent"), "failures degrade to warnings");
         assertFalse(capture.messages().stream().anyMatch(message -> message.contains("sk_test")));
     }

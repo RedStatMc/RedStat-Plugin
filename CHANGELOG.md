@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.2
+
+- Sends an initial performance sample immediately on startup (collect once +
+  send right after `start()`), then continues on the configured intervals.
+  Safe on Paper/Folia; best-effort; never blocks the tick thread.
+
 ## 1.2.1
 
 - Fixed a payload mismatch: performance samples now emit exactly the strict
