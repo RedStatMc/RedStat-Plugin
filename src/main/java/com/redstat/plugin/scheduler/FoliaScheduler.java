@@ -103,6 +103,13 @@ public final class FoliaScheduler implements Scheduler {
     }
 
     @Override
+    public void runOnRegion(Runnable task) {
+        // Global region thread; callers that read entities still must not do
+        // cross-region access (those collectors stay disabled on Folia).
+        call(executeMethod, globalRegionScheduler, plugin, task);
+    }
+
+    @Override
     public boolean isFolia() {
         return true;
     }

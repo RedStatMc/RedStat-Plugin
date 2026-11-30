@@ -24,6 +24,11 @@ public final class BukkitScheduler implements Scheduler {
     }
 
     @Override
+    public void runOnRegion(Runnable task) {
+        Bukkit.getScheduler().runTask(plugin, task);
+    }
+
+    @Override
     public boolean isFolia() {
         return false;
     }

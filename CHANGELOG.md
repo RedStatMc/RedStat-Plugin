@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.3
+
+- Fixed a Paper `AsyncCatcher` threading violation: world/entity/chunk reads
+  (`Chunk getEntities`, etc.) no longer run on async workers. Added
+  `Scheduler.runOnRegion(...)`; advanced world/entity/chunk collection runs on
+  the main thread (Paper) or a region-owning thread (Folia), still off the tick
+  hot path and best-effort. No entity/world state is read from `CraftAsyncTask`.
+
 ## 1.2.2
 
 - Sends an initial performance sample immediately on startup (collect once +

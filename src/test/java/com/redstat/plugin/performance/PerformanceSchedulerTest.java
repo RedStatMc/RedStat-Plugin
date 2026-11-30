@@ -172,6 +172,12 @@ class PerformanceSchedulerTest {
         }
 
         @Override
+        public void runOnRegion(Runnable task) {
+            // Match Paper: execute synchronously for deterministic tests.
+            task.run();
+        }
+
+        @Override
         public boolean isFolia() {
             return false;
         }

@@ -217,15 +217,26 @@ public final class PerformanceScheduler {
     }
 
     private void collectWorld() {
-        latestWorld.set(aggregator.collectWorld());
+        // World/chunk reads require the main thread (Paper) or a region thread
+        // (Folia); never read Bukkit state from a CraftAsyncTask worker.
+        scheduler.runOnRegion(() -> {
+            try { latestWorld.set(aggregator.collectWorld()); }
+            catch (RuntimeException | LinkageError e) { /* keep last good snapshot */ }
+        });
     }
 
     private void collectEntities() {
-        latestEntities.set(aggregator.collectEntities());
+        scheduler.runOnRegion(() -> {
+            try { latestEntities.set(aggregator.collectEntities()); }
+            catch (RuntimeException | LinkageError e) { /* keep last good snapshot */ }
+        });
     }
 
     private void collectChunks() {
-        latestChunks.set(aggregator.collectChunks());
+        scheduler.runOnRegion(() -> {
+            try { latestChunks.set(aggregator.collectChunks()); }
+            catch (RuntimeException | LinkageError e) { /* keep last good snapshot */ }
+        });
     }
 
     private void sendBatchSafely() {

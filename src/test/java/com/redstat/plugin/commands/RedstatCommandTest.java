@@ -49,6 +49,10 @@ class RedstatCommandTest {
             }
 
             @Override
+            public void runOnRegion(Runnable task) {
+            }
+
+            @Override
             public boolean isFolia() {
                 return true;
             }

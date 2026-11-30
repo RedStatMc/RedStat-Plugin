@@ -76,6 +76,11 @@ public final class SchedulerFactory {
             }
 
             @Override
+            public void runOnRegion(Runnable task) {
+                // Intentionally disabled; see the SEVERE log above.
+            }
+
+            @Override
             public boolean isFolia() {
                 return true;
             }

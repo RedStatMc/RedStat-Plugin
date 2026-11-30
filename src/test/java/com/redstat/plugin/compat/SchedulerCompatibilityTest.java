@@ -39,7 +39,7 @@ class SchedulerCompatibilityTest {
         Set<String> contract = Arrays.stream(Scheduler.class.getDeclaredMethods())
                 .map(Method::getName)
                 .collect(Collectors.toSet());
-        assertEquals(Set.of("runAsync", "runTimerAsync", "isFolia"), contract);
+        assertEquals(Set.of("runAsync", "runTimerAsync", "runOnRegion", "isFolia"), contract);
 
         for (Method method : Scheduler.class.getDeclaredMethods()) {
             assertNotNull(scheduler.getClass().getMethod(method.getName(), method.getParameterTypes()),
