@@ -242,7 +242,10 @@ public record PerformanceSample(
         boolean anyAvailable = false;
         boolean tickSeen = false;
         boolean tickAvailable = false;
-        String reason = null;
+        String tickReason = null;
+        String firstReason = null;
+        // Map iteration order is unspecified: derive the reported reason
+        // deterministically, with the tick section taking priority.
         for (Map.Entry<String, Object> entry : availability.entrySet()) {
             if (!(entry.getValue() instanceof Map<?, ?> section)) {
                 continue;
@@ -252,16 +255,18 @@ public record PerformanceSample(
             if ("tick".equals(entry.getKey())) {
                 tickSeen = true;
                 tickAvailable = ok;
+                tickReason = text(section.get("reason"));
             }
             if (ok) {
                 anyAvailable = true;
-            } else if (reason == null) {
-                reason = text(section.get("reason"));
+            } else if (firstReason == null) {
+                firstReason = text(section.get("reason"));
             }
         }
         boolean available = tickSeen ? tickAvailable : (!anySection || anyAvailable);
         o.addProperty("available", available);
         o.addProperty("status", available ? "available" : "unavailable");
+        String reason = tickSeen && !tickAvailable ? tickReason : firstReason;
         if (!available && reason != null && !reason.isBlank()) {
             o.addProperty("reason", clip(reason, 255));
         }
