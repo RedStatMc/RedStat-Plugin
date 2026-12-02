@@ -18,7 +18,9 @@ import java.util.function.Consumer;
  * {@code GlobalRegionScheduler.runAtFixedRate(...)}. Both the tick-based
  * signature used by current Folia builds and the older {@link TimeUnit}
  * variant are supported. No Bukkit scheduler method is ever called from this
- * class.
+ * class. {@link #runOnRegion(Runnable)} is intentionally unsupported: a global
+ * region task is not a region-owning thread and must not read another region's
+ * entities or chunks.
  */
 public final class FoliaScheduler implements Scheduler {
 
@@ -104,9 +106,12 @@ public final class FoliaScheduler implements Scheduler {
 
     @Override
     public void runOnRegion(Runnable task) {
-        // Global region thread; callers that read entities still must not do
-        // cross-region access (those collectors stay disabled on Folia).
-        call(executeMethod, globalRegionScheduler, plugin, task);
+        // There is no universal region thread to run an arbitrary task on.
+        // GlobalRegionScheduler executes on the global region, which is not a
+        // safe place to read another region's entities or chunks. Never guess a
+        // region: callers must report cross-region collection as unavailable.
+        throw new UnsupportedOperationException(
+                "Cross-region world/entity/chunk collection is unavailable on Folia");
     }
 
     @Override

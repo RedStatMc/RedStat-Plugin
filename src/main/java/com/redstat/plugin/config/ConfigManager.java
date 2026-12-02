@@ -130,7 +130,11 @@ public final class ConfigManager {
         if (key == null || key.isEmpty()) {
             return "<unset>";
         }
-        return key.substring(0, Math.min(4, key.length())) + "********";
+        // A short key has no safe prefix: even four characters would reveal it.
+        if (key.length() <= 4) {
+            return "********";
+        }
+        return key.substring(0, 4) + "********";
     }
 
     public int getBatchSize() {

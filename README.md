@@ -53,7 +53,7 @@ to `com.redstat.plugin.shaded.gson` so it cannot clash with other plugins.
 | `warnings.rate-limit-seconds` | `60` | At most one warning per reason per window. |
 | `heartbeat.interval-seconds` | `30` | Online-count heartbeat interval. |
 | `performance.enabled` | `true` | Enable the performance telemetry subsystem. |
-| `performance.interval-summary-seconds` | `15` | Tick/JVM summary sample and upload interval. |
+| `performance.interval-summary-seconds` | `15` | Tick summary sample and upload interval. |
 | `performance.interval-jvm-seconds` | `15` | JVM/CPU/memory collection interval. |
 | `performance.interval-gc-seconds` | `30` | GC counter/delta collection interval. |
 | `performance.interval-world-seconds` | `60` | World/entity collection interval (advanced only). |
@@ -75,12 +75,14 @@ fabricated. JVM heap/non-heap/metaspace, separate process/system CPU, GC
 deltas, online counts and availability metadata are included when available.
 
 World, entity and chunk collection is opt-in (`performance.advanced.enabled`),
-bounded and scheduled off the tick thread through the existing scheduler
-abstraction. It is skipped on Folia because cross-region reads from a global
-thread are unsafe; those fields are marked unavailable, not guessed. Samples
+bounded and performed only on the Paper main thread through the scheduler's
+region hook. It is skipped on Folia because cross-region reads from the global
+region are unsafe; those fields are marked unavailable, not guessed. Samples
 are held in a bounded in-memory queue; API failures produce rate-limited
-warnings and leave the batch queued. Use `/redstat performance` for a safe
-status summary (never keys, IPs or player names).
+warnings and leave the batch queued. A changed API key (including
+`/redstat setkey`) is picked up by the next performance send. Use
+`/redstat performance` for a safe status summary (never keys, IPs or player
+names).
 
 ## Privacy note
 

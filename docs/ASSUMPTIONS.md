@@ -109,15 +109,16 @@
   `getLastGcInfo().getDuration()` only where the JDK exposes it.
 - `performance.advanced.enabled` is the master gate for per-world, entity and
   chunk collection. `performance.entities.enabled` and
-  `performance.chunks.enabled` are sub-toggles. advanced collection is bounded
+  `performance.chunks.enabled` are sub-toggles. Advanced collection is bounded
   (at most 2000 categorized entities, 256 sampled chunks per world, 64/32
-  worlds) and runs via `Scheduler.runAsync`, never per tick. On Folia the
-  global-region scheduler executes on a tick thread, so the actual collection
-  and HTTP work is handed to the JDK common pool after the timer fires; no
-  performance work blocks a region tick.
-- On Folia, advanced collectors return `cross_region_collection_disabled_on_folia`
-  without touching world/entity state. This is deliberate: global-region async
-  tasks must not read another region's entities or chunks.
+  worlds) and runs via `Scheduler.runOnRegion`, which is the Paper main thread
+  for those reads, never a per-tick loop. JVM/GC/HTTP work stays on the async
+  path; no performance work blocks a tick.
+- On Folia, advanced collectors are not scheduled and return
+  `cross_region_collection_disabled_on_folia` without touching world/entity
+  state. `runOnRegion` is deliberately unsupported there: the global region
+  thread is not a safe place to read another region's entities or chunks, and
+  the plugin never guesses a region.
 - The payload contains only aggregate counts and stable availability tokens.
   No API key, IP, UUID, player name, chat, inventory or hostname is ever added
   to a performance sample or warning.

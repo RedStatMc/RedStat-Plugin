@@ -37,6 +37,7 @@ public final class PerformanceScheduler {
     private final PerformanceSampleQueue queue = new PerformanceSampleQueue(MAX_QUEUED_SAMPLES);
 
     private final AtomicBoolean running = new AtomicBoolean(false);
+    private final AtomicBoolean sending = new AtomicBoolean(false);
     private final AtomicLong sent = new AtomicLong();
     private final AtomicReference<Map<String, Object>> latestJvm =
             new AtomicReference<>(Availability.unavailable("not_collected"));
@@ -63,6 +64,13 @@ public final class PerformanceScheduler {
         this.warnings = warnings;
         this.ingestClient = ingestClient;
         this.aggregator = aggregator;
+        if (scheduler.isFolia()) {
+            // These sections are never scheduled on Folia; use the same stable
+            // reason the collectors would return instead of "not_collected".
+            latestWorld.set(Availability.unavailable("cross_region_collection_disabled_on_folia"));
+            latestEntities.set(Availability.unavailable("cross_region_collection_disabled_on_folia"));
+            latestChunks.set(Availability.unavailable("cross_region_collection_disabled_on_folia"));
+        }
     }
 
     /** Registers the timers. Safe to call more than once; a no-op when disabled. */
@@ -77,19 +85,27 @@ public final class PerformanceScheduler {
                 ticks(config.getPerformanceIntervalJvmSeconds()));
         schedule(this::collectGc, ticks(config.getPerformanceIntervalGcSeconds()),
                 ticks(config.getPerformanceIntervalGcSeconds()));
-        if (config.isPerformanceAdvancedEnabled()) {
+        if (config.isPerformanceAdvancedEnabled() && !scheduler.isFolia()) {
             long world = ticks(config.getPerformanceIntervalWorldSeconds());
             long chunk = ticks(config.getPerformanceIntervalChunkSeconds());
             schedule(this::collectWorld, world, world);
-            schedule(this::collectEntities, world, world);
-            schedule(this::collectChunks, chunk, chunk);
+            if (config.isPerformanceEntitiesEnabled()) {
+                schedule(this::collectEntities, world, world);
+            }
+            if (config.isPerformanceChunksEnabled()) {
+                schedule(this::collectChunks, chunk, chunk);
+            }
         }
         // Batched transmission uses the summary interval; the queue is bounded.
         schedule(this::sendBatch, summary, summary);
 
         // Send an initial sample immediately on startup, not only after the
         // first full interval, so a freshly enabled server shows data at once.
-        offTick(this::runInitialCollectionSafely);
+        try {
+            offTick(this::runInitialCollectionSafely);
+        } catch (RuntimeException e) {
+            warn("performance.initial_failed", "Initial performance sample could not be scheduled");
+        }
     }
 
     /** Collect once and send right after startup; never throws. */
@@ -108,10 +124,14 @@ public final class PerformanceScheduler {
         try { sampleTickTimes(); } catch (RuntimeException | LinkageError e) { /* best effort */ }
         try { collectJvm(); } catch (RuntimeException | LinkageError e) { /* best effort */ }
         try { collectGc(); } catch (RuntimeException | LinkageError e) { /* best effort */ }
-        if (config.isPerformanceAdvancedEnabled()) {
+        if (config.isPerformanceAdvancedEnabled() && !scheduler.isFolia()) {
             try { collectWorld(); } catch (RuntimeException | LinkageError e) { /* best effort */ }
-            try { collectEntities(); } catch (RuntimeException | LinkageError e) { /* best effort */ }
-            try { collectChunks(); } catch (RuntimeException | LinkageError e) { /* best effort */ }
+            if (config.isPerformanceEntitiesEnabled()) {
+                try { collectEntities(); } catch (RuntimeException | LinkageError e) { /* best effort */ }
+            }
+            if (config.isPerformanceChunksEnabled()) {
+                try { collectChunks(); } catch (RuntimeException | LinkageError e) { /* best effort */ }
+            }
         }
         try { collectSummary(); } catch (RuntimeException | LinkageError e) { /* best effort */ }
         sendBatchSafely();
@@ -125,10 +145,17 @@ public final class PerformanceScheduler {
 
     /** Schedules one non-blocking send attempt (also usable for manual flushes). */
     public void flush() {
+        Runnable flush = this::sendBatchSafely;
         try {
-            offTick(this::sendBatchSafely);
+            offTick(flush);
         } catch (RuntimeException e) {
-            warn("performance.flush_failed", "Performance flush could not be scheduled");
+            // During onDisable the plugin scheduler rejects new tasks. A final
+            // best-effort attempt on the common pool must not block shutdown.
+            try {
+                CompletableFuture.runAsync(flush);
+            } catch (RuntimeException fallbackFailure) {
+                warn("performance.flush_failed", "Performance flush could not be scheduled");
+            }
         }
     }
 
@@ -193,6 +220,9 @@ public final class PerformanceScheduler {
     }
 
     private void sampleTickTimes() {
+        if (!running.get()) {
+            return;
+        }
         aggregator.sampleTickTimes(aggregator.provider().read());
     }
 
@@ -209,16 +239,30 @@ public final class PerformanceScheduler {
     }
 
     private void collectJvm() {
+        if (!running.get()) {
+            return;
+        }
         latestJvm.set(aggregator.collectJvm());
     }
 
     private void collectGc() {
+        if (!running.get()) {
+            return;
+        }
         latestGc.set(aggregator.collectGc());
     }
 
     private void collectWorld() {
-        // World/chunk reads require the main thread (Paper) or a region thread
-        // (Folia); never read Bukkit state from a CraftAsyncTask worker.
+        if (!running.get()) {
+            return;
+        }
+        // Paper: the main thread. Folia has no universal region thread and
+        // cross-region reads from the global region are unsafe, so collection
+        // stays explicitly unavailable instead of guessing a region.
+        if (scheduler.isFolia()) {
+            latestWorld.set(Availability.unavailable("cross_region_collection_disabled_on_folia"));
+            return;
+        }
         scheduler.runOnRegion(() -> {
             try { latestWorld.set(aggregator.collectWorld()); }
             catch (RuntimeException | LinkageError e) { /* keep last good snapshot */ }
@@ -226,6 +270,13 @@ public final class PerformanceScheduler {
     }
 
     private void collectEntities() {
+        if (!running.get()) {
+            return;
+        }
+        if (scheduler.isFolia()) {
+            latestEntities.set(Availability.unavailable("cross_region_collection_disabled_on_folia"));
+            return;
+        }
         scheduler.runOnRegion(() -> {
             try { latestEntities.set(aggregator.collectEntities()); }
             catch (RuntimeException | LinkageError e) { /* keep last good snapshot */ }
@@ -233,6 +284,13 @@ public final class PerformanceScheduler {
     }
 
     private void collectChunks() {
+        if (!running.get()) {
+            return;
+        }
+        if (scheduler.isFolia()) {
+            latestChunks.set(Availability.unavailable("cross_region_collection_disabled_on_folia"));
+            return;
+        }
         scheduler.runOnRegion(() -> {
             try { latestChunks.set(aggregator.collectChunks()); }
             catch (RuntimeException | LinkageError e) { /* keep last good snapshot */ }
@@ -248,23 +306,40 @@ public final class PerformanceScheduler {
     }
 
     private void sendBatch() {
-        List<PerformanceSample> batch = queue.peek(SEND_BATCH_SIZE);
-        if (batch.isEmpty()) {
+        // A fixed-rate timer can overlap a slow HTTP attempt, and stop()/manual
+        // flushes can race it. One sender at a time prevents the same head batch
+        // from being posted twice and then removing the wrong samples.
+        if (!sending.compareAndSet(false, true)) {
             return;
         }
-        IngestClient.SendOutcome outcome = ingestClient.sendPerformance(batch);
-        if (outcome == IngestClient.SendOutcome.OK) {
-            queue.remove(batch.size());
-            sent.addAndGet(batch.size());
-            return;
+        try {
+            List<PerformanceSample> batch = queue.peek(SEND_BATCH_SIZE);
+            if (batch.isEmpty()) {
+                return;
+            }
+            // The key may have changed via /redstat setkey or config reload;
+            // IngestSender already does this for events/heartbeats. Reuse that
+            // behavior so performance payloads are not stuck on a stale or
+            // previously rejected key until restart.
+            ingestClient.setKey(config.getApiKey());
+            IngestClient.SendOutcome outcome = ingestClient.sendPerformance(batch);
+            if (outcome == IngestClient.SendOutcome.OK) {
+                queue.removeSent(batch);
+                sent.addAndGet(batch.size());
+                return;
+            }
+            if (outcome == IngestClient.SendOutcome.PERMANENT) {
+                queue.removeSent(batch);
+                warn("performance.rejected",
+                        "A performance batch was permanently rejected and discarded");
+                return;
+            }
+            // Auth, missing key, retryable errors and bad URLs keep the batch queued.
+            warn("performance.send_failed",
+                    "Performance batch could not be sent; it stays in the bounded queue");
+        } finally {
+            sending.set(false);
         }
-        if (outcome == IngestClient.SendOutcome.PERMANENT) {
-            queue.remove(batch.size());
-            warn("performance.rejected", "A performance batch was permanently rejected and discarded");
-            return;
-        }
-        // Auth, missing key, retryable errors and bad URLs keep the batch queued.
-        warn("performance.send_failed", "Performance batch could not be sent; it stays in the bounded queue");
     }
 
     private static PerformanceAggregator createAggregator(ConfigManager config, boolean folia,

@@ -5,7 +5,9 @@ import com.redstat.plugin.model.PerformanceSample;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Small bounded queue of unsent samples. When full the oldest sample is
@@ -57,6 +59,29 @@ public final class PerformanceSampleQueue {
     public synchronized void remove(int count) {
         for (int i = 0; i < count && !samples.isEmpty(); i++) {
             samples.pollFirst();
+        }
+    }
+
+    /**
+     * Removes exactly the samples that were sent, identified by event id.
+     *
+     * <p>While an HTTP attempt is in flight the bounded queue may evict the
+     * oldest sample and accept a newer one. Removing by position would then
+     * acknowledge a sample that was never sent; matching by id keeps the newer
+     * sample queued.
+     */
+    public synchronized void removeSent(List<PerformanceSample> sent) {
+        if (sent == null || sent.isEmpty() || samples.isEmpty()) {
+            return;
+        }
+        Set<String> ids = new HashSet<>();
+        for (PerformanceSample sample : sent) {
+            if (sample != null && sample.eventId() != null) {
+                ids.add(sample.eventId());
+            }
+        }
+        if (!ids.isEmpty()) {
+            samples.removeIf(sample -> sample != null && ids.contains(sample.eventId()));
         }
     }
 

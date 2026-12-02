@@ -90,6 +90,11 @@ class ConfigManagerRoundTripTest {
         assertEquals("<unset>", manager.getMaskedApiKey());
         manager.set("api.key", null);
         assertEquals("<unset>", manager.getMaskedApiKey());
+
+        // Short keys must never be echoed even partially.
+        manager.set("api.key", "abc");
+        assertEquals("********", manager.getMaskedApiKey());
+        assertFalse(manager.getMaskedApiKey().contains("abc"));
     }
 
     @Test
