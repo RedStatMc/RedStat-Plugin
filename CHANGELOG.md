@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.4
 
 - Fixed the canonical performance payload: spike counters now map from the
   sampler's `spike_*` keys, out-of-range metrics are omitted, unavailable
