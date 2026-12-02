@@ -83,9 +83,12 @@ public final class PerformancePayloadBuilder {
             // Server not running (unit tests): omit the fields.
         }
         try {
+            // Online/max are global player counters and safe to read off the
+            // tick thread. World state is deliberately not read here: world
+            // counts belong to the opt-in advanced collectors, which run only
+            // on the region-safe path.
             out.put("online_players", Bukkit.getOnlinePlayers().size());
             out.put("max_players", Bukkit.getMaxPlayers());
-            out.put("world_count", Bukkit.getWorlds().size());
         } catch (RuntimeException | LinkageError ignored) {
             // Omit rather than guess.
         }

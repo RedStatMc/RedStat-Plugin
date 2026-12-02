@@ -19,9 +19,13 @@ public interface Scheduler {
     void runTimerAsync(Runnable task, long delayTicks, long periodTicks);
 
     /**
-     * Run a short task on a thread that may safely read world/entity/chunk
-     * state: the main thread on Paper, a region-owning thread on Folia. Keep it
-     * brief; do not perform I/O. Never call Bukkit reads off this thread.
+     * Run a short task on the Paper main thread, where world/entity/chunk state
+     * may be read. Keep it brief; do not perform I/O.
+     *
+     * <p>Folia has no universal region-owning thread for a no-argument task:
+     * its global region thread must never read another region's entities or
+     * chunks. Implementations therefore reject this method on Folia, and
+     * callers must leave cross-region collection explicitly unavailable.
      */
     void runOnRegion(Runnable task);
 

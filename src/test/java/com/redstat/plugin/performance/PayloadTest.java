@@ -63,6 +63,113 @@ class PayloadTest {
     }
 
     @Test
+    void canonicalIngestJsonUsesOnlyStrictSchemaFieldsAndKeepsSpikeCounts() {
+        Map<String, Object> tick = new java.util.LinkedHashMap<>();
+        tick.put("tps_1m", 20d);
+        tick.put("mspt", 12.5d);
+        tick.put("tick_p50_ms", 3.9d);
+        tick.put("tick_p95_ms", 8.1d);
+        tick.put("tick_p99_ms", 12.5d);
+        tick.put("tick_min_ms", 1d);
+        tick.put("tick_max_ms", 55d);
+        tick.put("spikes", Map.of("spike_50_ms", 3L, "spike_100_ms", 2L,
+                "spike_250_ms", 1L));
+        // Provider-only extras must never leak into the strict sections.
+        tick.put("region_tps", Map.of("world@0,0", 19.5d));
+        tick.put("reason", "must_not_leak");
+
+        Map<String, Object> jvm = new java.util.LinkedHashMap<>();
+        jvm.put("heap_used_bytes", 536_870_912L);
+        jvm.put("heap_max_bytes", 1_073_741_824L);
+        jvm.put("non_heap_used_bytes", 52_428_800L);
+        jvm.put("process_cpu_load_percent", 125d); // out of schema range: omitted
+        jvm.put("system_cpu_load_percent", 30d);
+        jvm.put("available", true);
+
+        Map<String, Object> gc = Map.of(
+                "collectors", List.of(Map.of("delta_count", 2L, "delta_duration_ms", 10d)),
+                "available", true);
+        Map<String, Object> player = Map.of("online_count", 5, "max_players", 100,
+                "available", true);
+        Map<String, Object> availability = Map.of(
+                "tick", Map.of("available", true),
+                "jvm", Map.of("available", true),
+                "world", Map.of("available", false, "reason", "advanced_collection_disabled"));
+
+        PerformanceSample sample = new PerformanceSample("evt-1", "2026-01-01T00:00:00Z",
+                Map.of("platform", "paper", "server_id", "srv-1"), tick, jvm, gc,
+                Map.of("worlds", List.of(Map.of("name", "world"))),
+                Map.of("total_entities", 10), Map.of("worlds", List.of()),
+                player, availability);
+        JsonObject json = sample.toIngestJson();
+
+        assertEquals(java.util.Set.of("event_id", "occurred_at", "platform", "scope",
+                "server_id", "tick", "jvm", "gc", "player", "availability"), json.keySet());
+        assertFalse(json.has("timestamp"));
+        assertFalse(json.has("server"));
+        assertFalse(json.has("world"));
+        assertFalse(json.has("entities"));
+        assertFalse(json.has("chunks"));
+
+        JsonObject tickJson = json.getAsJsonObject("tick");
+        assertEquals(20d, tickJson.get("tps_1m").getAsDouble(), 1e-9);
+        assertEquals(12.5d, tickJson.get("mspt_avg").getAsDouble(), 1e-9);
+        assertEquals(8.1d, tickJson.get("mspt_p95").getAsDouble(), 1e-9);
+        assertEquals(55d, tickJson.get("mspt_max").getAsDouble(), 1e-9);
+        assertEquals(3L, tickJson.get("spikes_1m").getAsLong());
+        assertEquals(2L, tickJson.get("spikes_5m").getAsLong());
+        assertEquals(1L, tickJson.get("spikes_15m").getAsLong());
+        assertFalse(tickJson.has("available"));
+        assertFalse(tickJson.has("reason"));
+        assertFalse(tickJson.has("region_tps"));
+
+        JsonObject jvmJson = json.getAsJsonObject("jvm");
+        assertEquals(536.870912d, jvmJson.get("heap_used_mb").getAsDouble(), 1e-9);
+        assertEquals(52.4288d, jvmJson.get("nonheap_used_mb").getAsDouble(), 1e-9);
+        assertEquals(30d, jvmJson.get("cpu_system_pct").getAsDouble(), 1e-9);
+        assertFalse(jvmJson.has("cpu_process_pct"), "out-of-range CPU must be omitted");
+        assertFalse(jvmJson.has("available"));
+
+        JsonObject gcJson = json.getAsJsonObject("gc");
+        assertEquals(2L, gcJson.get("collections").getAsLong());
+        assertEquals(10d, gcJson.get("collection_time_ms").getAsDouble(), 1e-9);
+
+        JsonObject playerJson = json.getAsJsonObject("player");
+        assertEquals(5L, playerJson.get("online").getAsLong());
+        assertEquals(100L, playerJson.get("max").getAsLong());
+        assertFalse(playerJson.has("available"));
+
+        JsonObject availabilityJson = json.getAsJsonObject("availability");
+        assertTrue(availabilityJson.get("available").getAsBoolean());
+        assertEquals("available", availabilityJson.get("status").getAsString());
+        assertFalse(availabilityJson.has("reason"));
+    }
+
+    @Test
+    void canonicalIngestJsonMarksUnavailableTicksAndOmitsEmptySections() {
+        Map<String, Object> tick = Map.of("available", false, "reason", "tick_api_unavailable");
+        Map<String, Object> availability = Map.of(
+                "tick", tick,
+                "jvm", Map.of("available", false, "reason", "jvm_metrics_unavailable"));
+
+        PerformanceSample sample = new PerformanceSample("evt-2", "2026-01-01T00:00:00Z",
+                Map.of("platform", "paper"), tick,
+                Map.of("available", false, "reason", "jvm_metrics_unavailable"),
+                Map.of("available", false, "reason", "no_gc_beans"),
+                null, null, null, null, availability);
+        JsonObject json = sample.toIngestJson();
+
+        assertFalse(json.has("tick"));
+        assertFalse(json.has("jvm"));
+        assertFalse(json.has("gc"));
+        assertFalse(json.has("player"));
+        JsonObject availabilityJson = json.getAsJsonObject("availability");
+        assertFalse(availabilityJson.get("available").getAsBoolean());
+        assertEquals("unavailable", availabilityJson.get("status").getAsString());
+        assertEquals("tick_api_unavailable", availabilityJson.get("reason").getAsString());
+    }
+
+    @Test
     void aggregatorCombinesTickProviderSamplerAndAvailability() {
         TickSampler sampler = new TickSampler();
         sampler.addMillis(new double[]{10d, 20d, 30d});

@@ -9,6 +9,7 @@ import com.redstat.plugin.logging.WarningLogger;
 import com.redstat.plugin.model.RedstatEvent;
 import com.redstat.plugin.queue.EventQueue;
 
+import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -109,11 +110,10 @@ public final class DiskBuffer {
                 }
             }
         } catch (IOException | SecurityException e) {
-            // Roll back the in-memory accounting for lines we did not write.
-            for (String line : encoded) {
-                lines--;
-                bytes -= utf8Length(line) + 1L;
-            }
+            // A partial write may have flushed any prefix of the batch. Recount
+            // the file instead of assuming every encoded line was written, which
+            // could otherwise make the accounting negative and skip the size cap.
+            recount();
             warn("ingest.buffer_io", "Could not write the disk buffer; keeping events in memory"
                     + " (" + e.getClass().getSimpleName() + ")");
             return false;
@@ -169,6 +169,25 @@ public final class DiskBuffer {
             warn("ingest.buffer_full", "Event queue full; dropped " + overflow
                     + " buffered event(s) during reload");
         }
+    }
+
+    /** Best-effort resynchronisation of the in-memory counters after an I/O error. */
+    private void recount() {
+        long count = 0L;
+        long total = 0L;
+        try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                count++;
+                total += utf8Length(line) + 1L;
+            }
+        } catch (IOException | SecurityException e) {
+            // The file may not exist or be readable; keep the previous counters
+            // rather than inventing a size.
+            return;
+        }
+        lines = count;
+        bytes = total;
     }
 
     /** Drop the oldest lines until the file fits its byte budget. */

@@ -1,12 +1,24 @@
 # Changelog
 
+## Unreleased
+
+- Fixed the canonical performance payload: spike counters now map from the
+  sampler's `spike_*` keys, out-of-range metrics are omitted, unavailable
+  sections are not sent as empty/zero data, and top-level `availability`
+  reflects the collected sections instead of always reporting healthy.
+- Performance sends are serialized so a slow request and a timer/flush cannot
+  post the same batch twice; the configured API key is re-read on every send.
+- Advanced world/entity/chunk collection is not scheduled on Folia and
+  `runOnRegion` rejects global-region cross-region reads explicitly.
+
 ## 1.2.3
 
 - Fixed a Paper `AsyncCatcher` threading violation: world/entity/chunk reads
   (`Chunk getEntities`, etc.) no longer run on async workers. Added
   `Scheduler.runOnRegion(...)`; advanced world/entity/chunk collection runs on
-  the main thread (Paper) or a region-owning thread (Folia), still off the tick
-  hot path and best-effort. No entity/world state is read from `CraftAsyncTask`.
+  the Paper main thread. On Folia those cross-region reads stay unavailable
+  (never performed on the global region). No entity/world state is read from
+  `CraftAsyncTask`.
 
 ## 1.2.2
 

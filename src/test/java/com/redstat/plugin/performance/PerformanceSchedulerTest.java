@@ -43,6 +43,8 @@ class PerformanceSchedulerTest {
     void setUp() {
         config = new ConfigManager(PluginFakes.plugin(new YamlConfiguration(), tempDir, null));
         config.load();
+        // The scheduler must use the configured key, not a stale client key.
+        config.set("api.key", "sk_test");
         scheduler = new RecordingScheduler();
         transport = new RecordingTransport();
         capture = new WarningCapture();
@@ -73,6 +75,104 @@ class PerformanceSchedulerTest {
 
         assertTrue(scheduler.timers.isEmpty());
         assertTrue(scheduler.async.isEmpty());
+    }
+
+    @Test
+    void startupSendsExactlyOneInitialSample() {
+        PerformanceScheduler performance = performance();
+
+        performance.start();
+        scheduler.runAsyncOnly();
+
+        assertEquals(1, performance.sent());
+        assertEquals(0, performance.queued());
+    }
+
+    @Test
+    void disabledEntityAndChunkTogglesRegisterNoUnusedAdvancedTimers() {
+        config.set("performance.advanced.enabled", true);
+        config.set("performance.entities.enabled", false);
+        config.set("performance.chunks.enabled", false);
+
+        performance().start();
+
+        // Tick, summary, JVM, GC, send and world only.
+        assertEquals(6, scheduler.timers.size());
+    }
+
+    @Test
+    void foliaAdvancedConfigurationRegistersNoCrossRegionTimers() {
+        config.set("performance.advanced.enabled", true);
+        scheduler = new RecordingScheduler(true);
+
+        PerformanceScheduler performance = new PerformanceScheduler(config, scheduler,
+                capture.warnings(), ingestClient(), aggregator);
+        performance.start();
+
+        // Tick, summary, JVM, GC and send only: world/entity/chunk collection is
+        // unavailable on Folia and must not be scheduled at all.
+        assertEquals(5, scheduler.timers.size());
+    }
+
+    @Test
+    void sendUsesTheCurrentConfiguredKeyAfterAKeyChange() {
+        config.set("api.key", "sk_new");
+        PerformanceScheduler performance = performance();
+
+        performance.start();
+        scheduler.runTimersOnce();
+
+        assertEquals("sk_new", transport.headers.get("X-API-Key"));
+        assertFalse(transport.body.contains("sk_test"));
+    }
+
+    @Test
+    void missingKeyRetainsTheQueueAndANewKeyUnblocksIt() {
+        config.set("api.key", "");
+        PerformanceScheduler performance = performance();
+
+        performance.start();
+        scheduler.runTimersOnce();
+
+        assertEquals(0, transport.calls);
+        assertTrue(performance.queued() >= 1, "missing key must not discard samples");
+        assertEquals(0, performance.sent());
+
+        config.set("api.key", "sk_fixed");
+        scheduler.runTimersOnce();
+
+        assertTrue(performance.sent() >= 1);
+        assertEquals("sk_fixed", transport.headers.get("X-API-Key"));
+    }
+
+    @Test
+    void permanentRejectionDiscardsTheBatchWithAWarning() {
+        for (int i = 0; i < 8; i++) {
+            transport.respondWith(new HttpTransport.HttpResponse(400, "{}"));
+        }
+        PerformanceScheduler performance = performance();
+
+        performance.start();
+        scheduler.runTimersOnce();
+
+        assertEquals(0, performance.queued(), "a permanent 4xx must not be retried");
+        assertEquals(0, performance.sent());
+        assertTrue(capture.contains("permanently rejected"));
+    }
+
+    @Test
+    void stopFlushesQueuedSamplesWithoutLeavingThemStuck() {
+        transport.respondWith(new HttpTransport.HttpResponse(500, "{}"));
+        PerformanceScheduler performance = performance();
+        performance.start();
+        scheduler.runAsyncOnly();
+        assertTrue(performance.queued() >= 1);
+
+        performance.stop();
+        scheduler.runAsyncOnly();
+
+        assertEquals(0, performance.queued());
+        assertTrue(performance.sent() >= 1);
     }
 
     @Test
@@ -128,9 +228,13 @@ class PerformanceSchedulerTest {
     }
 
     private PerformanceScheduler performance() {
-        IngestClient ingestClient = new IngestClient("https://api.test", "sk_test", transport,
+        return new PerformanceScheduler(config, scheduler, capture.warnings(),
+                ingestClient(), aggregator);
+    }
+
+    private IngestClient ingestClient() {
+        return new IngestClient("https://api.test", "sk_test", transport,
                 new RetryPolicy(1, 0L), capture.warnings());
-        return new PerformanceScheduler(config, scheduler, capture.warnings(), ingestClient, aggregator);
     }
 
     private static PerformanceAggregator testAggregator() {
@@ -160,9 +264,21 @@ class PerformanceSchedulerTest {
         private final List<Timer> timers = new ArrayList<>();
         private final List<Runnable> async = new ArrayList<>();
         private final List<HttpTransport.HttpResponse> responses = new ArrayList<>();
+        private final boolean folia;
+
+        private RecordingScheduler() {
+            this(false);
+        }
+
+        private RecordingScheduler(boolean folia) {
+            this.folia = folia;
+        }
 
         @Override
         public void runAsync(Runnable task) {
+            if (folia) {
+                throw new AssertionError("Folia scheduler must not be called for async work");
+            }
             async.add(task);
         }
 
@@ -173,19 +289,26 @@ class PerformanceSchedulerTest {
 
         @Override
         public void runOnRegion(Runnable task) {
+            if (folia) {
+                throw new AssertionError("cross-region collection must not be scheduled on Folia");
+            }
             // Match Paper: execute synchronously for deterministic tests.
             task.run();
         }
 
         @Override
         public boolean isFolia() {
-            return false;
+            return folia;
         }
 
         private void runTimersOnce() {
             for (Timer timer : List.copyOf(timers)) {
                 timer.task().run();
             }
+            runAsyncOnly();
+        }
+
+        private void runAsyncOnly() {
             for (Runnable task : List.copyOf(async)) {
                 task.run();
             }
@@ -197,6 +320,8 @@ class PerformanceSchedulerTest {
         private String method;
         private String path;
         private String body;
+        private Map<String, String> headers = Map.of();
+        private int calls;
         private final List<HttpTransport.HttpResponse> scripted = new ArrayList<>();
 
         @Override
@@ -205,6 +330,8 @@ class PerformanceSchedulerTest {
             this.method = method;
             this.path = url.getPath();
             this.body = body;
+            this.headers = headers;
+            this.calls++;
             if (scripted.isEmpty()) {
                 return new HttpResponse(202, "{}");
             }
