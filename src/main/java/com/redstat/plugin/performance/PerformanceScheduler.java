@@ -143,6 +143,46 @@ public final class PerformanceScheduler {
         flush();
     }
 
+    /**
+     * Manual dump: collect every enabled section once, then drain the bounded
+     * queue immediately. Runs off-tick; each send still goes through the shared
+     * authenticated/retrying client. Safe to call while normal timers run.
+     */
+    public void dumpNow() {
+        if (!running.get()) {
+            return;
+        }
+        offTick(() -> {
+            if (!running.get()) {
+                return;
+            }
+            try { sampleTickTimes(); } catch (RuntimeException | LinkageError e) { /* best effort */ }
+            try { collectJvm(); } catch (RuntimeException | LinkageError e) { /* best effort */ }
+            try { collectGc(); } catch (RuntimeException | LinkageError e) { /* best effort */ }
+            if (config.isPerformanceAdvancedEnabled()) {
+                try { collectWorld(); } catch (RuntimeException | LinkageError e) { /* best effort */ }
+                try { collectEntities(); } catch (RuntimeException | LinkageError e) { /* best effort */ }
+                try { collectChunks(); } catch (RuntimeException | LinkageError e) { /* best effort */ }
+            }
+            try { collectSummary(); } catch (RuntimeException | LinkageError e) { /* best effort */ }
+            for (int attempt = 0; attempt < 64; attempt++) {
+                if (queue.size() == 0) {
+                    break;
+                }
+                int before = queue.size();
+                try {
+                    sendBatch();
+                } catch (RuntimeException | LinkageError e) {
+                    warn("performance.dump_failed", "Performance dump could not send a batch");
+                    break;
+                }
+                if (queue.size() >= before) {
+                    break;
+                }
+            }
+        });
+    }
+
     /** Schedules one non-blocking send attempt (also usable for manual flushes). */
     public void flush() {
         Runnable flush = this::sendBatchSafely;

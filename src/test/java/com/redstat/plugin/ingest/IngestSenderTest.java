@@ -97,6 +97,26 @@ class IngestSenderTest {
     }
 
     @Test
+    void flushAllDrainsEveryBatchAndDiskBuffer() {
+        for (int i = 0; i < 5; i++) {
+            EventQueue.instance().offer(event("evt-dump-" + i));
+        }
+        // Simulate a restart-buffered event too; dump must reload and send it.
+        diskBuffer.append(event("evt-disk-1"));
+        transport.respond(new HttpTransport.HttpResponse(202, "{}"),
+                new HttpTransport.HttpResponse(202, "{}"),
+                new HttpTransport.HttpResponse(202, "{}"),
+                new HttpTransport.HttpResponse(202, "{}"));
+
+        int iterations = sender.flushAll();
+
+        assertTrue(iterations >= 3);
+        assertEquals(0, EventQueue.instance().size());
+        assertEquals(0, diskBuffer.size());
+        assertEquals(3, transport.requestCount());
+    }
+
+    @Test
     void retryableFailureKeepsEventIdUntilSuccess() {
         EventQueue.instance().offer(event("evt-0302"));
         AtomicReference<String> bodyDuringRequest = new AtomicReference<>();

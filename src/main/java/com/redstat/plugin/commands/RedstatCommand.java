@@ -1,6 +1,7 @@
 package com.redstat.plugin.commands;
 
 import com.redstat.plugin.config.ConfigManager;
+import com.redstat.plugin.ingest.IngestSender;
 import com.redstat.plugin.performance.PerformanceScheduler;
 import com.redstat.plugin.queue.EventQueue;
 import com.redstat.plugin.queue.HeartbeatQueue;
@@ -11,6 +12,7 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.plugin.Plugin;
 
 import java.util.Locale;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * Implements {@code /redstat}. Every response is key-free: only the masked
@@ -26,6 +28,7 @@ public final class RedstatCommand implements CommandExecutor {
     private final Scheduler scheduler;
     private final Plugin plugin;
     private final PerformanceScheduler performance;
+    private final IngestSender ingestSender;
 
     public RedstatCommand(ConfigManager config, Scheduler scheduler, Plugin plugin) {
         this(config, scheduler, plugin, null);
@@ -33,10 +36,16 @@ public final class RedstatCommand implements CommandExecutor {
 
     public RedstatCommand(ConfigManager config, Scheduler scheduler, Plugin plugin,
                           PerformanceScheduler performance) {
+        this(config, scheduler, plugin, performance, null);
+    }
+
+    public RedstatCommand(ConfigManager config, Scheduler scheduler, Plugin plugin,
+                          PerformanceScheduler performance, IngestSender ingestSender) {
         this.config = config;
         this.scheduler = scheduler;
         this.plugin = plugin;
         this.performance = performance;
+        this.ingestSender = ingestSender;
     }
 
     @Override
@@ -50,6 +59,7 @@ public final class RedstatCommand implements CommandExecutor {
             case "setkey" -> setKey(sender, args);
             case "status" -> status(sender);
             case "performance" -> performanceStatus(sender);
+            case "dump" -> dump(sender);
             case "reload" -> reload(sender);
             case "help" -> usage(sender);
             default -> {
@@ -126,6 +136,46 @@ public final class RedstatCommand implements CommandExecutor {
         // No API key, player identity or IP is ever printed here.
     }
 
+    private void dump(CommandSender sender) {
+        if (!sender.hasPermission(USE) && !sender.hasPermission(ADMIN)) {
+            sender.sendMessage("You need the " + USE + " permission to dump telemetry.");
+            return;
+        }
+        if (ingestSender == null && performance == null) {
+            sender.sendMessage("Telemetry is not available yet.");
+            return;
+        }
+        int events = EventQueue.instance().size();
+        int heartbeats = HeartbeatQueue.instance().size();
+        int perf = performance == null ? 0 : performance.queued();
+        sender.sendMessage("Redstat dump started: " + events + " event(s), "
+                + heartbeats + " heartbeat(s), " + perf + " performance sample(s) queued.");
+        Runnable task = () -> {
+            try {
+                if (ingestSender != null) {
+                    ingestSender.flushAll();
+                }
+            } catch (RuntimeException e) {
+                sender.sendMessage("Redstat dump: event/heartbeat flush failed ("
+                        + e.getClass().getSimpleName() + ").");
+            }
+            try {
+                if (performance != null) {
+                    performance.dumpNow();
+                }
+            } catch (RuntimeException e) {
+                sender.sendMessage("Redstat dump: performance dump failed ("
+                        + e.getClass().getSimpleName() + ").");
+            }
+        };
+        // Disk/HTTP work must never run on a Folia region tick thread.
+        if (scheduler.isFolia()) {
+            CompletableFuture.runAsync(task);
+        } else {
+            scheduler.runAsync(task);
+        }
+    }
+
     private void reload(CommandSender sender) {
         if (!sender.hasPermission(ADMIN)) {
             sender.sendMessage("You need the " + ADMIN + " permission to reload configuration.");
@@ -141,6 +191,7 @@ public final class RedstatCommand implements CommandExecutor {
         sender.sendMessage("  /redstat setkey <key>   - set the API key (" + ADMIN + ")");
         sender.sendMessage("  /redstat status          - show status (" + USE + ")");
         sender.sendMessage("  /redstat performance     - show performance telemetry status (" + USE + ")");
+        sender.sendMessage("  /redstat dump            - collect and send all telemetry now (" + USE + ")");
         sender.sendMessage("  /redstat reload          - reload config (" + ADMIN + ")");
         sender.sendMessage("  /redstat help            - show this help");
     }

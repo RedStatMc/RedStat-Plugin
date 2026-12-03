@@ -82,7 +82,9 @@ are held in a bounded in-memory queue; API failures produce rate-limited
 warnings and leave the batch queued. A changed API key (including
 `/redstat setkey`) is picked up by the next performance send. Use
 `/redstat performance` for a safe status summary (never keys, IPs or player
-names).
+names). Use `/redstat dump` to reload the disk buffer, collect every enabled
+performance section once and send all queued events, heartbeats and samples
+immediately; it runs off the tick thread and never prints keys or addresses.
 
 ## Privacy note
 

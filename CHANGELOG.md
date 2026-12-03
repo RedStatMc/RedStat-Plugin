@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.5
+
+- Added `/redstat dump`: reload/push the disk-buffered events, flush every queued
+event/heartbeat and immediately collect+send all enabled performance sections.
+  Runs off the tick thread; safe on Paper and Folia; never prints keys or player data.
+
 ## 1.2.4
 
 - Fixed the canonical performance payload: spike counters now map from the

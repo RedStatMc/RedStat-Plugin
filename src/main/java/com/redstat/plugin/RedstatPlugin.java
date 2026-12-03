@@ -82,7 +82,8 @@ public final class RedstatPlugin extends JavaPlugin {
         performanceScheduler = new PerformanceScheduler(config, scheduler, warnings, ingestClient);
         performanceScheduler.start();
         // AGENT C: register /redstat commands, permissions and the heartbeat timer here.
-        getCommand("redstat").setExecutor(new RedstatCommand(config, scheduler, this, performanceScheduler));
+        getCommand("redstat").setExecutor(
+                new RedstatCommand(config, scheduler, this, performanceScheduler, ingestSender));
         // 20 server ticks per second; clamp to >= 1 so the timer period stays valid.
         long heartbeatTicks = Math.max(1L, config.getHeartbeatIntervalSeconds() * 20L);
         scheduler.runTimerAsync(new HeartbeatTask(warnings), heartbeatTicks, heartbeatTicks);

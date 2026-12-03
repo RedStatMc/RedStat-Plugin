@@ -117,6 +117,30 @@ public final class IngestSender implements Runnable {
     }
 
     /**
+     * Manual dump: reload the disk buffer, then keep sending batches until both
+     * queues are empty or no further progress can be made. Must run off the
+     * server tick thread. Returns the number of successful loop iterations.
+     */
+    public int flushAll() {
+        diskBuffer.reload();
+        int iterations = 0;
+        for (int attempt = 0; attempt < 64; attempt++) {
+            int before = events.size() + heartbeats.size();
+            if (before == 0) {
+                break;
+            }
+            run();
+            iterations++;
+            int after = events.size() + heartbeats.size();
+            if (after >= before) {
+                // Retryable failure / invalid key: stop rather than spin.
+                break;
+            }
+        }
+        return iterations;
+    }
+
+    /**
      * Best-effort shutdown: move any still-queued events to disk without any
      * network call or retry sleep, so disable never blocks server shutdown.
      */
