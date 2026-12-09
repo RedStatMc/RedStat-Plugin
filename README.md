@@ -25,7 +25,9 @@ reflective scheduler detection). This module targets Paper API 1.21.4 and uses
 The API key is sent in the `X-API-Key` header described by
 `web/docs/openapi.yaml`. A bad key, an unreachable API or a full disk never
 disables the plugin: failures degrade to disk buffering with rate-limited
-warnings.
+warnings. Buffered events are retried automatically every 60 seconds (and by
+`/redstat dump`); they keep their original `event_id`, so the API deduplicates
+anything that is resent.
 
 ## Building
 

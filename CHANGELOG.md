@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.6
+
+- Buffered telemetry now retries automatically every 60 seconds after a
+  transient API outage, instead of waiting for a restart or `/redstat dump`.
+  Retries reuse the original `event_id`, so the API still deduplicates them.
+  The live queue keeps priority; the disk buffer is only re-read while both
+  live queues are empty.
+
 ## 1.2.5
 
 - Added `/redstat dump`: reload/push the disk-buffered events, flush every queued

@@ -23,12 +23,20 @@ public final class IngestSender implements Runnable {
     /** The API's hard cap; the configured batch size is clamped to this. */
     private static final int MAX_BATCH_SIZE = 1000;
 
+    /**
+     * How often a transient outage is retried from the durable buffer. Without
+     * this, buffered telemetry would only be resent on restart or a manual dump,
+     * so a brief API outage could hide metrics for hours.
+     */
+    private static final long BUFFER_RETRY_INTERVAL_MS = 60_000L;
+
     private final IngestClient client;
     private final ConfigManager config;
     private final WarningLogger warnings;
     private final DiskBuffer diskBuffer;
     private final EventQueue events;
     private final HeartbeatQueue heartbeats;
+    private long nextBufferRetryAtMs;
 
     public IngestSender(IngestClient client, ConfigManager config, WarningLogger warnings,
                         DiskBuffer diskBuffer) {
@@ -44,6 +52,7 @@ public final class IngestSender implements Runnable {
         this.diskBuffer = diskBuffer;
         this.events = events;
         this.heartbeats = heartbeats;
+        this.nextBufferRetryAtMs = System.currentTimeMillis() + BUFFER_RETRY_INTERVAL_MS;
     }
 
     @Override
@@ -59,6 +68,12 @@ public final class IngestSender implements Runnable {
         } catch (Exception e) {
             warn("ingest.sender_heartbeats", "Heartbeat flush failed ("
                     + e.getClass().getSimpleName() + "); telemetry stays queued");
+        }
+        try {
+            retryBufferedEventsIfDue(System.currentTimeMillis());
+        } catch (Exception e) {
+            warn("ingest.buffer_retry", "Could not retry the disk buffer ("
+                    + e.getClass().getSimpleName() + ")");
         }
     }
 
@@ -114,6 +129,23 @@ public final class IngestSender implements Runnable {
         }
         warn("ingest.heartbeat_failed", "Could not deliver " + batch.size()
                 + " heartbeat(s); kept " + restored + " in the queue");
+    }
+
+    /**
+     * Requeue durable events after a transient outage. Throttled so an API that
+     * is still down does not churn the queue and disk on every flush cycle.
+     * Only runs while both live queues are empty, so normal traffic keeps
+     * priority and events are never duplicated by an in-flight send.
+     */
+    void retryBufferedEventsIfDue(long nowMs) {
+        if (nowMs < nextBufferRetryAtMs) {
+            return;
+        }
+        nextBufferRetryAtMs = nowMs + BUFFER_RETRY_INTERVAL_MS;
+        if (events.size() > 0 || heartbeats.size() > 0) {
+            return;
+        }
+        diskBuffer.reload();
     }
 
     /**

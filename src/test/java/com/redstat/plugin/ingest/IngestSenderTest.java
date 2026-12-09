@@ -150,6 +150,37 @@ class IngestSenderTest {
     }
 
     @Test
+    void bufferedEventsAreRetriedAutomaticallyAfterAnOutage() {
+        config.set("retry.max-attempts", 1);
+        sender = newSender();
+        EventQueue.instance().offer(event("evt-recover"));
+        transport.respond(new HttpTransport.HttpResponse(503, "{}"),
+                new HttpTransport.HttpResponse(202, "{}"));
+
+        sender.run();
+        assertEquals(1, diskBuffer.size(), "a transient failure must stay durable");
+        assertEquals(0, EventQueue.instance().size());
+
+        sender.retryBufferedEventsIfDue(System.currentTimeMillis() + 60_001L);
+        assertEquals(0, diskBuffer.size(), "the retry must take ownership of the buffer");
+        assertEquals(1, EventQueue.instance().size());
+
+        sender.run();
+        assertEquals(0, EventQueue.instance().size());
+        assertEquals(2, transport.requestCount());
+        assertTrue(transport.request(1).body().contains("evt-recover"));
+    }
+
+    @Test
+    void bufferedRetryDoesNotRunBeforeItsInterval() {
+        diskBuffer.append(event("evt-not-yet"));
+        sender.retryBufferedEventsIfDue(System.currentTimeMillis());
+
+        assertEquals(1, diskBuffer.size());
+        assertEquals(0, EventQueue.instance().size());
+    }
+
+    @Test
     void permanent4xxIsDiscardedNotBufferedAndWarnsOncePerWindow() {
         // A 60-second window: repeated permanent failures must emit one warning.
         sender = newSender(new WarningLogger(capture.logger, 60L));
