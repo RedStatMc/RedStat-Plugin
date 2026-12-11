@@ -12,8 +12,10 @@ reflective scheduler detection). This module targets Paper API 1.21.4 and uses
 
 ## Install
 
-1. Download `redstat-1.2.0-all.jar` from the release (or build it with
+1. Download `redstat-1.2.7-all.jar` from the release (or build it with
    `./gradlew build`; output is `build/libs/redstat-<version>-all.jar`).
+   The API must be on the current web build first: older APIs reject the
+   join-only `player_name` field.
 2. Copy it into your server's `plugins/` directory.
 3. Start the server once. `plugins/Redstat/config.yml` is generated with
    owner-only (`rw-------`) permissions where POSIX permissions are available.
