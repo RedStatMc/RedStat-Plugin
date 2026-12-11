@@ -24,7 +24,9 @@ import java.util.UUID;
  * <p>Handlers only validate, normalize and enqueue: no network, disk I/O,
  * sleeps or world mutation. When {@code capture.ip} is enabled, a join event
  * carries the player's socket IP for country attribution. The IP is never
- * logged and never placed in metadata; quit events always have a null IP.
+ * logged and never placed in metadata; quit events always have a null IP. Join
+ * events also carry the player's current in-game name so a UUID can be shown
+ * with a human-readable label without an external lookup.
  */
 public final class PlayerCaptureListener implements Listener {
 
@@ -68,7 +70,7 @@ public final class PlayerCaptureListener implements Listener {
         Player player = event.getPlayer();
         UUID uuid = player.getUniqueId();
         String ip = captureIp() ? socketIp(player) : null;
-        enqueue(buildJoinEvent(uuid, hosts.take(uuid), ip));
+        enqueue(buildJoinEvent(uuid, hosts.take(uuid), ip, socketName(player)));
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
@@ -80,14 +82,19 @@ public final class PlayerCaptureListener implements Listener {
 
     /** Testable core of the join handler: host is normalized, session started. */
     RedstatEvent buildJoinEvent(UUID player, String host) {
-        return buildJoinEvent(player, host, null);
+        return buildJoinEvent(player, host, null, null);
     }
 
     /** Join event core with an optional, join-only IP from the player's socket. */
     RedstatEvent buildJoinEvent(UUID player, String host, String ip) {
+        return buildJoinEvent(player, host, ip, null);
+    }
+
+    /** Join event core with an optional socket IP and current in-game name. */
+    RedstatEvent buildJoinEvent(UUID player, String host, String ip, String playerName) {
         return new RedstatEvent("join", TimeUtil.newId(), player.toString(),
                 sessions.start(player), TimeUtil.nowIso(), DomainUtil.normalize(host),
-                Map.of(), ip);
+                ip, playerName);
     }
 
     /** Testable core of the quit handler: domain and IP null, session finished. */
@@ -122,6 +129,18 @@ public final class PlayerCaptureListener implements Listener {
             return inet == null ? null : inet.getHostAddress();
         } catch (RuntimeException ignored) {
             // Unavailable address: silently send no IP. Never log it.
+            return null;
+        }
+    }
+
+    /**
+     * Reads the current in-game name. A name is descriptive profile metadata,
+     * not an identity key; the UUID remains the authoritative player id.
+     */
+    private static String socketName(Player player) {
+        try {
+            return player.getName();
+        } catch (RuntimeException ignored) {
             return null;
         }
     }

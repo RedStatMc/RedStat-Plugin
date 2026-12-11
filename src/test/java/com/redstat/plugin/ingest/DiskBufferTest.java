@@ -99,19 +99,20 @@ class DiskBufferTest {
     }
 
     @Test
-    void bufferedJoinKeepsIpAndBufferedQuitNeverGetsOne() throws IOException {
+    void bufferedJoinKeepsIpAndPlayerNameWhileQuitKeepsNeither() throws IOException {
         DiskBuffer writer = new DiskBuffer(file, 1024L * 1024L, capture.warnings());
         RedstatEvent join = new RedstatEvent("join", "ip-join",
                 "00000000-0000-0000-0000-000000000001", "session-ip",
-                "2026-01-01T00:00:00Z", "hub.example.test", "203.0.113.9", Map.of());
+                "2026-01-01T00:00:00Z", "hub.example.test", "203.0.113.9", "NovaKnight");
         RedstatEvent quit = new RedstatEvent("quit", "ip-quit",
                 "00000000-0000-0000-0000-000000000001", "session-ip",
-                "2026-01-01T00:01:00Z", null, Map.of());
+                "2026-01-01T00:01:00Z", null, Map.of(), null, "NovaKnight");
         assertTrue(writer.appendAll(List.of(join, quit)));
 
-        // A hand-edited quit with an ip must be stripped on the way back in.
+        // A hand-edited quit with an IP/name must be stripped on the way back in.
         String raw = Files.readString(file, StandardCharsets.UTF_8);
-        Files.writeString(file, raw.replace("\"type\":\"quit\"", "\"type\":\"quit\",\"ip\":\"203.0.113.9\""),
+        Files.writeString(file, raw.replace("\"type\":\"quit\"",
+                        "\"type\":\"quit\",\"ip\":\"203.0.113.9\",\"player_name\":\"NovaKnight\""),
                 StandardCharsets.UTF_8);
 
         DiskBuffer reader = new DiskBuffer(file, 1024L * 1024L, capture.warnings());
@@ -120,7 +121,9 @@ class DiskBufferTest {
         List<RedstatEvent> requeued = EventQueue.instance().drain(10);
         assertEquals(2, requeued.size());
         assertEquals("203.0.113.9", requeued.get(0).ip());
+        assertEquals("NovaKnight", requeued.get(0).playerName());
         assertNull(requeued.get(1).ip());
+        assertNull(requeued.get(1).playerName());
         assertTrue(capture.messages().stream().noneMatch(message -> message.contains("203.0.113.9")));
     }
 

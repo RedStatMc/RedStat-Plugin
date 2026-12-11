@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.7
+
+- Join events now include the player's current in-game name in `player_name`,
+  so the dashboard can show a username alongside the UUID. The name is
+  join-only, trimmed and capped at 64 characters; it is never logged, never
+  placed in metadata and never sent on quit events.
+- Disk-buffered joins preserve the name across retries.
+
 ## 1.2.6
 
 - Buffered telemetry now retries automatically every 60 seconds after a

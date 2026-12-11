@@ -10,10 +10,12 @@ import java.util.Objects;
 
 /**
  * Immutable ingest event matching {@code EventIn} from the OpenAPI contract.
- * JSON names are snake_case; nullable fields ({@code domain}, {@code ip}) are
- * omitted by Gson when null. {@code ip} is optional, join-only and captured from
- * the player connection solely for country attribution: it is never logged and
- * never placed in {@code metadata}.
+ * JSON names are snake_case; nullable fields ({@code domain}, {@code ip},
+ * {@code player_name}) are omitted by Gson when null. {@code ip} is optional,
+ * join-only and captured from the player connection solely for country
+ * attribution: it is never logged and never placed in {@code metadata}.
+ * {@code player_name} is also join-only and is the player's current in-game
+ * name, so the dashboard can label a UUID without an external lookup.
  */
 public record RedstatEvent(
         @SerializedName("type") String type,
@@ -23,10 +25,12 @@ public record RedstatEvent(
         @SerializedName("occurred_at") String occurredAt,
         @SerializedName("domain") String domain,
         @SerializedName("metadata") Map<String, Object> metadata,
-        @SerializedName("ip") String ip
+        @SerializedName("ip") String ip,
+        @SerializedName("player_name") String playerName
 ) {
 
     private static final Gson GSON = new Gson();
+    private static final int MAX_PLAYER_NAME_LENGTH = 64;
 
     public RedstatEvent {
         Objects.requireNonNull(type, "type");
@@ -37,30 +41,53 @@ public record RedstatEvent(
         metadata = metadata == null
                 ? Map.of()
                 : Collections.unmodifiableMap(new LinkedHashMap<>(metadata));
-        // IP is join-only: even a caller that supplies one on quit never emits it.
+        // IP and player name are join-only: even a caller that supplies them on
+        // quit never emits them.
         if (!"join".equals(type)) {
             ip = null;
+            playerName = null;
+        } else if (playerName != null) {
+            playerName = playerName.trim();
+            if (playerName.isEmpty()) {
+                playerName = null;
+            } else if (playerName.length() > MAX_PLAYER_NAME_LENGTH) {
+                playerName = playerName.substring(0, MAX_PLAYER_NAME_LENGTH);
+            }
         }
     }
 
-    /** Legacy constructor: an event without an IP (including every quit event). */
+    /** Legacy constructor: an event without an IP or player name. */
     public RedstatEvent(String type, String eventId, String playerUuid,
                         String sessionId, String occurredAt, String domain,
                         Map<String, Object> metadata) {
-        this(type, eventId, playerUuid, sessionId, occurredAt, domain, metadata, null);
+        this(type, eventId, playerUuid, sessionId, occurredAt, domain, metadata, null, null);
     }
 
-    /** Legacy constructor: no domain, metadata or IP. */
+    /** Legacy constructor: no domain, metadata, IP or player name. */
     public RedstatEvent(String type, String eventId, String playerUuid,
                         String sessionId, String occurredAt, String domain) {
-        this(type, eventId, playerUuid, sessionId, occurredAt, domain, Map.of(), null);
+        this(type, eventId, playerUuid, sessionId, occurredAt, domain, Map.of(), null, null);
     }
 
     /** Convenience constructor with the IP next to the other optional event fields. */
     public RedstatEvent(String type, String eventId, String playerUuid,
                         String sessionId, String occurredAt, String domain,
                         String ip, Map<String, Object> metadata) {
-        this(type, eventId, playerUuid, sessionId, occurredAt, domain, metadata, ip);
+        this(type, eventId, playerUuid, sessionId, occurredAt, domain, metadata, ip, null);
+    }
+
+    /** Compatibility constructor matching the previous metadata-then-IP order. */
+    public RedstatEvent(String type, String eventId, String playerUuid,
+                        String sessionId, String occurredAt, String domain,
+                        Map<String, Object> metadata, String ip) {
+        this(type, eventId, playerUuid, sessionId, occurredAt, domain, metadata, ip, null);
+    }
+
+    /** Join convenience constructor with a server-captured player name. */
+    public RedstatEvent(String type, String eventId, String playerUuid,
+                        String sessionId, String occurredAt, String domain,
+                        String ip, String playerName) {
+        this(type, eventId, playerUuid, sessionId, occurredAt, domain, Map.of(), ip, playerName);
     }
 
     /** Serialize to the exact EventIn JSON field names, omitting null values. */

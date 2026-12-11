@@ -85,6 +85,38 @@ class RedstatEventTest {
     }
 
     @Test
+    void joinCarriesPlayerNameButQuitNeverDoes() {
+        RedstatEvent join = new RedstatEvent(
+                "join", "e-name", "11111111-1111-1111-1111-111111111111",
+                "session-name", OCCURRED_AT, "play.example.com",
+                "203.0.113.42", "  NovaKnight  ");
+
+        JsonObject json = JsonParser.parseString(join.toJson()).getAsJsonObject();
+        assertEquals("NovaKnight", json.get("player_name").getAsString());
+        assertEquals("NovaKnight", join.playerName());
+
+        RedstatEvent quit = new RedstatEvent(
+                "quit", "e-name-q", "11111111-1111-1111-1111-111111111111",
+                "session-name", OCCURRED_AT, null, Map.of(), null, "NovaKnight");
+        assertNull(quit.playerName());
+        assertFalse(JsonParser.parseString(quit.toJson()).getAsJsonObject().has("player_name"));
+    }
+
+    @Test
+    void blankOrOversizedPlayerNameIsNormalized() {
+        RedstatEvent blank = new RedstatEvent(
+                "join", "e-blank", "11111111-1111-1111-1111-111111111111",
+                "session-blank", OCCURRED_AT, null, Map.of(), null, "   ");
+        assertNull(blank.playerName());
+
+        String oversized = "x".repeat(80);
+        RedstatEvent longName = new RedstatEvent(
+                "join", "e-long", "11111111-1111-1111-1111-111111111111",
+                "session-long", OCCURRED_AT, null, Map.of(), null, oversized);
+        assertEquals(64, longName.playerName().length());
+    }
+
+    @Test
     void batchAndHeartbeatUseContractShapes() {
         RedstatEvent event = new RedstatEvent(
                 "join", "e-3", "33333333-3333-3333-3333-333333333333",

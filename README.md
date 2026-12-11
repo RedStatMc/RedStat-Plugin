@@ -1,9 +1,10 @@
 # Redstat — Minecraft plugin
 
 Privacy-conscious server telemetry for RedStatMc. Captures event type, player
-UUID, session ID, timestamp and (on join) the normalized handshake hostname.
-When `capture.ip` is enabled (the default), a join also carries the player's
-IP for country attribution. Chat content and inventory data are never collected.
+UUID, the player's current in-game name on join, session ID, timestamp and (on
+join) the normalized handshake hostname. When `capture.ip` is enabled (the
+default), a join also carries the player's IP for country attribution. Chat
+content and inventory data are never collected.
 
 Requires **Java 21** and a Paper-compatible 1.21+ server (Folia is supported via
 reflective scheduler detection). This module targets Paper API 1.21.4 and uses
@@ -96,6 +97,15 @@ quit events. In RedStatMc it is visible only to workspace owners/admins; other
 roles can see the country but not the IP. Operators who do not want IP
 collection can set `capture.ip: false` in `config.yml`; the field is then
 omitted entirely.
+
+The player name sent on join is display metadata for the dashboard profile. The
+UUID remains the identity key, names update on the next join after a rename, and
+names are never logged or included in metadata.
+
+For accurate country attribution behind BungeeCord/Velocity, enable the proxy's
+IP forwarding (`bungeecord: true` / Velocity modern forwarding) so the socket
+address is the player's address. Without forwarding every player can appear to
+come from the proxy's country.
 
 ## Compatibility
 

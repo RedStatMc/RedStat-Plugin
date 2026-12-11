@@ -133,7 +133,7 @@ class PlayerCaptureListenerTest {
     @Test
     void realBukkitEventHandlersEnqueueJoinAndQuit() {
         UUID uuid = UUID.randomUUID();
-        Player player = fakePlayer(uuid);
+        Player player = fakePlayer(uuid, null, "NovaKnight");
         hosts.store(uuid, "Vote-Site.Example.COM:25565.");
 
         listener.onJoin(new PlayerJoinEvent(player, (String) null));
@@ -144,9 +144,11 @@ class PlayerCaptureListenerTest {
         assertEquals("join", drained.get(0).type());
         assertEquals("quit", drained.get(1).type());
         assertEquals("vote-site.example.com", drained.get(0).domain());
+        assertEquals("NovaKnight", drained.get(0).playerName());
         assertNull(drained.get(0).ip()); // fake player has no socket address
         assertNull(drained.get(1).domain());
         assertNull(drained.get(1).ip());
+        assertNull(drained.get(1).playerName());
         assertEquals(drained.get(0).sessionId(), drained.get(1).sessionId());
         assertEquals(0, hosts.size());
         assertTrue(warnings.isEmpty());
@@ -236,16 +238,21 @@ class PlayerCaptureListenerTest {
     }
 
     private static Player fakePlayer(UUID uuid) {
-        return fakePlayer(uuid, null);
+        return fakePlayer(uuid, null, null);
     }
 
     private static Player fakePlayer(UUID uuid, InetSocketAddress address) {
+        return fakePlayer(uuid, address, null);
+    }
+
+    private static Player fakePlayer(UUID uuid, InetSocketAddress address, String name) {
         return (Player) Proxy.newProxyInstance(
                 Player.class.getClassLoader(),
                 new Class<?>[]{Player.class},
                 (proxy, method, args) -> switch (method.getName()) {
                     case "getUniqueId" -> uuid;
                     case "getAddress" -> address;
+                    case "getName" -> name;
                     case "toString" -> "FakePlayer";
                     case "hashCode" -> System.identityHashCode(proxy);
                     case "equals" -> proxy == args[0];
