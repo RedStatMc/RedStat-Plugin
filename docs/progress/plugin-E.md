@@ -39,9 +39,11 @@ Java 25 **was** available, the 26.x rows are not exempted for lack of a runtime.
 
 1. `eula=true`; `online-mode=false`, small view distance; plugin jar in `plugins/`.
 2. `plugins/Redstat/config.yml` pre-seeded with mode `0600`:
-   `api.key: rsk_test`, `api.base-url: http://127.0.0.1:9` (connection refused,
-   so the sender exercises the buffering path without a live API), flush 2 s,
-   heartbeat 5 s, 2 retry attempts / 100 ms base delay.
+   `api.key: rsk_test`, and the then-configurable API URL
+   `api.base-url: http://127.0.0.1:9` (connection refused, so the sender
+   exercises the buffering path without a live API), flush 2 s, heartbeat 5 s,
+   2 retry attempts / 100 ms base delay. The URL key has since been removed;
+   the endpoint is fixed at `https://api.redstats.pro`.
 3. A bounded Python driver started `java -Xms128M -Xmx512M -jar server.jar nogui`,
    waited for `Done (`, sent `redstat status` from the console, sent `stop`, and
    recorded exit codes and log files. **Two complete boots** (stop + restart)
@@ -146,7 +148,9 @@ The worktree was fast-forwarded from `6ccd0cc` to master `66f926a` and
 `./gradlew build --offline` rebuilt the jar (SHA-256 `a821e134…dc13ac`). The
 same pinned Folia 1.21.8 b6 jar was reused. Config used a **normal**
 `buffer.max-size-mb: 8` (no inflated workaround), flush 2 s, heartbeat 5 s,
-`api.key: rsk_test`, `api.base-url: http://127.0.0.1:9`. The throwaway fixture
+`api.key: rsk_test`, and the then-configurable
+`api.base-url: http://127.0.0.1:9` (removed since; the endpoint is fixed at
+`https://api.redstats.pro`). The throwaway fixture
 was made Folia-compatible (`folia-supported: true`; handshake on a plain thread,
 join/quit dispatched via the global region scheduler).
 

@@ -233,7 +233,7 @@ class PerformanceSchedulerTest {
     }
 
     private IngestClient ingestClient() {
-        return new IngestClient("https://api.test", "sk_test", transport,
+        return new IngestClient("sk_test", transport,
                 new RetryPolicy(1, 0L), capture.warnings());
     }
 

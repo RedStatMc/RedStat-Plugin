@@ -49,7 +49,6 @@ class ConfigManagerRoundTripTest {
         assertEquals(file.toAbsolutePath(), manager.configFile().toAbsolutePath());
 
         manager.set("api.key", "sk-abcdefghijklmnopqrstuvwxyz0123456789");
-        manager.set("api.base-url", "https://ingest.example.org");
         manager.set("ingest.batch-size", 250);
         manager.set("capture.ip", false);
         manager.set("debug", true);
@@ -58,7 +57,7 @@ class ConfigManagerRoundTripTest {
 
         YamlConfiguration reloaded = YamlConfiguration.loadConfiguration(file.toFile());
         assertEquals("sk-abcdefghijklmnopqrstuvwxyz0123456789", reloaded.getString("api.key"));
-        assertEquals("https://ingest.example.org", reloaded.getString("api.base-url"));
+        assertFalse(reloaded.isSet("api.base-url"));
         assertEquals(250, reloaded.getInt("ingest.batch-size"));
         assertFalse(reloaded.getBoolean("capture.ip"));
         assertTrue(reloaded.getBoolean("debug"));
@@ -66,10 +65,27 @@ class ConfigManagerRoundTripTest {
         ConfigManager reloadedManager = new ConfigManager(
                 SavingPluginFake.plugin(reloaded, tempDir, null));
         assertEquals("sk-abcdefghijklmnopqrstuvwxyz0123456789", reloadedManager.getApiKey());
-        assertEquals("https://ingest.example.org", reloadedManager.getBaseUrl());
         assertEquals(250, reloadedManager.getBatchSize());
         assertFalse(reloadedManager.isCaptureIp());
         assertTrue(reloadedManager.isDebug());
+    }
+
+    @Test
+    void obsoleteApiUrlIsRemovedFromAnExistingConfigFile() throws IOException {
+        Path file = tempDir.resolve("config.yml");
+        YamlConfiguration old = new YamlConfiguration();
+        old.set("api.base-url", "https://old.example.org");
+        old.set("api.key", "sk-existing");
+        old.save(file.toFile());
+
+        ConfigManager migrating = new ConfigManager(
+                SavingPluginFake.plugin(old, tempDir, null));
+        migrating.load();
+
+        YamlConfiguration cleaned = YamlConfiguration.loadConfiguration(file.toFile());
+        assertFalse(cleaned.isSet("api.base-url"));
+        assertEquals("sk-existing", cleaned.getString("api.key"),
+                "unrelated user configuration must survive migration");
     }
 
     @Test
@@ -104,7 +120,6 @@ class ConfigManagerRoundTripTest {
         ConfigManager fromDisk = new ConfigManager(
                 SavingPluginFake.plugin(reloaded, tempDir, null));
 
-        assertEquals("https://api.example.com", fromDisk.getBaseUrl());
         assertEquals("", fromDisk.getApiKey());
         assertTrue(fromDisk.isCaptureIp());
         assertEquals(100, fromDisk.getBatchSize());

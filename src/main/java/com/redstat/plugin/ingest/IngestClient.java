@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.reflect.TypeToken;
+import com.redstat.plugin.config.ApiEndpoint;
 import com.redstat.plugin.logging.WarningLogger;
 import com.redstat.plugin.model.EventBatch;
 import com.redstat.plugin.model.HeartbeatSample;
@@ -72,13 +73,20 @@ public final class IngestClient {
     private volatile ValidationResult cachedValidation;
     private volatile String lastResult = "not_attempted";
 
-    public IngestClient(String baseUrl, String key, HttpTransport transport,
+    /** Production constructor: the endpoint is fixed and cannot be overridden. */
+    public IngestClient(String key, HttpTransport transport,
                         RetryPolicy retry, WarningLogger warnings) {
+        this(ApiEndpoint.BASE_URL, key, transport, new Gson(), retry, warnings);
+    }
+
+    /** Test-only constructor that lets the ingest suite point at a local fake server. */
+    IngestClient(String baseUrl, String key, HttpTransport transport,
+                 RetryPolicy retry, WarningLogger warnings) {
         this(baseUrl, key, transport, new Gson(), retry, warnings);
     }
 
-    public IngestClient(String baseUrl, String key, HttpTransport transport, Gson gson,
-                        RetryPolicy retry, WarningLogger warnings) {
+    private IngestClient(String baseUrl, String key, HttpTransport transport, Gson gson,
+                         RetryPolicy retry, WarningLogger warnings) {
         this.baseUrl = baseUrl == null ? "" : baseUrl.trim();
         this.key = key == null ? "" : key.trim();
         this.transport = transport;
@@ -274,7 +282,7 @@ public final class IngestClient {
             target = url(path);
         } catch (RuntimeException e) {
             lastResult = "invalid_base_url";
-            warn("ingest.base_url", "Ingest base URL is invalid; events will be buffered locally");
+            warn("ingest.endpoint", "The fixed RedStat API endpoint is invalid; events will be buffered locally");
             return SendOutcome.BAD_URL;
         }
         Map<String, String> headers = jsonHeaders();

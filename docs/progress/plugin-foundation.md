@@ -66,8 +66,10 @@ Branch: `plugin-foundation`. No merges performed.
 - Paper API 1.21.4 exposes `io.papermc.paper.threadedregions.scheduler.*` stubs;
   our Folia marker is `RegionizedServer`, which is Folia-only and absent from
   Paper API, so detection is reliable.
-- The API base-url default is the literal `https://api.example.com` from the
-  brief; operators must set the real URL and key before ingest works.
+- The API base-url default was the literal `https://api.example.com` from the
+  brief; operators had to set the real URL and key before ingest worked. This
+  historical setting was later removed: the endpoint is now fixed at
+  `https://api.redstats.pro` and obsolete config keys are migrated on load.
 - The website value in `plugin.yml` is `https://redstatmc.com` (placeholder to
   confirm with the orchestrator).
 
@@ -79,7 +81,8 @@ All classes are in `com.redstat.plugin` unless noted.
   `onEnable()`/`onDisable()` with additive `AGENT A/B/C/D` comments.
 - `config.ConfigManager(org.bukkit.plugin.Plugin)`: `load()`, `save()`, `set(String, Object)`,
   `getString/getInt/getBoolean/getLong(String)`, `configFile()`,
-  `tightenPermissions(Path)`, `getBaseUrl()`, `getApiKey()`,
+  `tightenPermissions(Path)`, `getApiKey()` (the historical `getBaseUrl()`
+  getter was removed when the endpoint became fixed),
   `getMaskedApiKey()`, `getBatchSize()`, `getFlushIntervalSeconds()`,
   `getMaxAttempts()`, `getBaseDelayMs()`, `getMaxSizeMb()`,
   `getWarningRateLimitSeconds()`, `getHeartbeatIntervalSeconds()`, `isDebug()`.

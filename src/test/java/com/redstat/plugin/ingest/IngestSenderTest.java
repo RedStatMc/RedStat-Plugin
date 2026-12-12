@@ -48,7 +48,6 @@ class IngestSenderTest {
         config = new ConfigManager(PluginFakes.plugin(
                 new YamlConfiguration(), tempDir, new AtomicInteger()));
         config.load();
-        config.set("api.base-url", "https://ingest.example.test");
         config.set("api.key", KEY);
         config.set("retry.max-attempts", 3);
         config.set("retry.base-delay-ms", 20L);
@@ -71,7 +70,7 @@ class IngestSenderTest {
     }
 
     private IngestSender newSender(WarningLogger warnings) {
-        client = new IngestClient(config.getBaseUrl(), config.getApiKey(), transport,
+        client = new IngestClient(config.getApiKey(), transport,
                 new RetryPolicy(config.getMaxAttempts(), config.getBaseDelayMs(), sleeps::add),
                 warnings);
         return new IngestSender(client, config, warnings, diskBuffer,

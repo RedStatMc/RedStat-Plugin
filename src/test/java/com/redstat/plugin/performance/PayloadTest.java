@@ -235,7 +235,7 @@ class PayloadTest {
         RecordingTransport transport = new RecordingTransport();
         WarningCapture capture = new WarningCapture();
         WarningLogger warnings = capture.warnings();
-        IngestClient client = new IngestClient("https://api.test/", "sk_test", transport,
+        IngestClient client = new IngestClient("sk_test", transport,
                 new RetryPolicy(1, 0L), warnings);
         PerformanceSample sample = new PerformanceSample("event-3", "2026-01-01T00:00:00Z",
                 null, null, null, null, null, null, null, null, null);

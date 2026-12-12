@@ -39,7 +39,6 @@ class ConfigManagerTest {
 
     @Test
     void defaultsAreLoadedAndSaved() {
-        assertEquals("https://api.example.com", manager.getBaseUrl());
         assertEquals("", manager.getApiKey());
         assertTrue(manager.isCaptureIp());
         assertEquals(100, manager.getBatchSize());
@@ -81,10 +80,15 @@ class ConfigManagerTest {
     }
 
     @Test
-    void existingUserValuesAreNotOverwritten() {
+    void obsoleteApiUrlKeysAreRemovedAndNeverWrittenBack() {
         config.set("api.base-url", "https://custom.example.org");
+        config.set("api.url", "https://another.example.org");
+
         manager.load();
-        assertEquals("https://custom.example.org", manager.getBaseUrl());
+
+        assertFalse(config.isSet("api.base-url"));
+        assertFalse(config.isSet("api.url"));
+        assertFalse(config.contains("api.base-url"));
     }
 
     @Test

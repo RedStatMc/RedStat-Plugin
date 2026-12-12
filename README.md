@@ -45,9 +45,13 @@ to `com.redstat.plugin.shaded.gson` so it cannot clash with other plugins.
 
 ## Configuration reference
 
+The API endpoint is fixed at `https://api.redstats.pro` and is not configurable.
+Older config files that still contain `api.base-url` (or the older alias
+`api.url`) are migrated automatically: the obsolete key is removed on load and
+telemetry always goes to the official endpoint.
+
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `api.base-url` | `https://api.example.com` | Base URL of the RedStat ingest API. |
 | `api.key` | `''` | API key sent as `X-API-Key`. Set with `/redstat setkey`. |
 | `capture.ip` | `true` | Capture the player's join IP for country attribution; set `false` to opt out. |
 | `ingest.batch-size` | `100` | Max events per POST (API cap is 1000). |
@@ -67,6 +71,41 @@ to `com.redstat.plugin.shaded.gson` so it cannot clash with other plugins.
 | `performance.entities.enabled` | `true` | Entity breakdown when advanced collection is on. |
 | `performance.chunks.enabled` | `true` | Chunk/block-entity counts when advanced collection is on. |
 | `debug` | `false` | Verbose diagnostics; never logs the API key or player IP. |
+
+## Updating the plugin
+
+`/redstat update` checks GitHub Releases for the official repository
+(`RedStatMc/RedStat-Plugin`), compares the latest published stable tag with the
+running plugin version, and installs a newer release when one exists. It is a
+network operation and runs off the server tick thread.
+
+On a newer release the command:
+
+1. selects the compatible shaded asset (`redstat-<version>-all.jar`),
+2. downloads it into `plugins/Redstat/update`,
+3. verifies GitHub's SHA-256 asset digest when GitHub provides one,
+4. validates the jar before touching the installed plugin: valid zip, matching
+   `plugin.yml` name/main class/version, and the relocated Gson classes that
+   make it a self-contained release,
+5. backs up the current jar to `plugins/Redstat/backups`, stages the new jar
+   beside the installed one and replaces it (atomically where the filesystem
+   supports an atomic move).
+
+**Permission:** `/redstat update` requires `redstat.update` or `redstat.admin`.
+Both default to op, and `redstat.update` is a child of `redstat.admin`.
+
+**Restart required:** a full server restart is needed to load the new jar.
+`/reload` is not sufficient and can leave old classes loaded. The command says
+so on success.
+
+**Failure behavior:** GitHub/network errors, rate limits, a missing or
+incompatible asset, checksum or jar-validation failures, and download/install
+errors all leave the installed jar in place. If the jar cannot be replaced
+because the file is locked (typically Windows while the server is running), the
+replacement fails safely and the command prints the backup path. The latest
+download is removed; only the backup is kept. To recover manually, stop the
+server and copy the backup from `plugins/Redstat/backups/` over the installed
+jar.
 
 ## Performance telemetry
 

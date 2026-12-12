@@ -12,14 +12,20 @@ import java.util.Map;
 /**
  * Loads and saves {@code config.yml} with phase-1 defaults, and exposes typed
  * getters. The API key is stored here but is never logged by this class.
+ *
+ * <p>The API endpoint itself is fixed in {@link ApiEndpoint}; there is no
+ * {@code api.base-url} setting anymore. Older config files that still contain
+ * one are migrated by removing the obsolete key on load.
  */
 public final class ConfigManager {
+
+    /** Keys from older releases that are no longer valid configuration. */
+    private static final String[] OBSOLETE_KEYS = {"api.base-url", "api.url"};
 
     /** Canonical defaults, in the order they should be written to config.yml. */
     private static final Map<String, Object> DEFAULTS = new LinkedHashMap<>();
 
     static {
-        DEFAULTS.put("api.base-url", "https://api.example.com");
         DEFAULTS.put("api.key", "");
         DEFAULTS.put("capture.ip", true);
         DEFAULTS.put("ingest.batch-size", 100);
@@ -47,12 +53,28 @@ public final class ConfigManager {
         this.plugin = plugin;
     }
 
-    /** Fills in any missing defaults and persists the file, then tightens its permissions. */
+    /**
+     * Fills in any missing defaults, removes obsolete keys from older releases
+     * and persists the file, then tightens its permissions. Removing a stale
+     * {@code api.base-url} is intentionally best-effort and never prevents the
+     * plugin from enabling.
+     */
     public void load() {
+        boolean removedObsolete = false;
+        for (String key : OBSOLETE_KEYS) {
+            if (plugin.getConfig().isSet(key)) {
+                plugin.getConfig().set(key, null);
+                removedObsolete = true;
+            }
+        }
         for (Map.Entry<String, Object> entry : DEFAULTS.entrySet()) {
             if (!plugin.getConfig().isSet(entry.getKey())) {
                 plugin.getConfig().set(entry.getKey(), entry.getValue());
             }
+        }
+        if (removedObsolete && plugin.getLogger() != null) {
+            plugin.getLogger().info("Removed obsolete API URL configuration; the RedStat endpoint is fixed at "
+                    + ApiEndpoint.BASE_URL + ".");
         }
         save();
     }
@@ -109,10 +131,6 @@ public final class ConfigManager {
     }
 
     // ---- Named convenience getters for the other plugin agents -----------------
-
-    public String getBaseUrl() {
-        return getString("api.base-url");
-    }
 
     /** The raw API key. NEVER include this in a log message or command response. */
     public String getApiKey() {
