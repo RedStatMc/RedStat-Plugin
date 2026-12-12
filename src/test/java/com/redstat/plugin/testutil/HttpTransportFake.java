@@ -13,7 +13,7 @@ import java.util.Map;
  * four-argument signature. The contract mirrors the ingest spec:
  *
  * <pre>{@code
- * send("POST", "https://api.example.com/v1/ingest/events",
+ * send("POST", "https://api.redstats.pro/v1/ingest/events",
  *      Map.of("X-API-Key", "sk-test", "Content-Type", "application/json"),
  *      "{\"events\":[]}");
  * }</pre>

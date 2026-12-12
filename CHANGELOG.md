@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- The RedStat API endpoint is now hardcoded to `https://api.redstats.pro`.
+  `api.base-url` is no longer a configuration option; existing config files are
+  migrated by removing the obsolete key on load. Status output shows the fixed
+  endpoint instead of a config value.
+- Added `/redstat update`: check the official GitHub Releases for a newer
+  stable release, download the shaded plugin jar, validate it and install it
+  with a backup. Requires `redstat.update` or `redstat.admin`; a full server
+  restart is required to load the new jar. Failed checks/downloads/validation
+  and locked-file replacements leave the installed jar intact.
+
 ## 1.2.7
 
 - Join events now include the player's current in-game name in `player_name`,

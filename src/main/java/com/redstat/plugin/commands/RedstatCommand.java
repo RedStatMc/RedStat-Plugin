@@ -1,11 +1,14 @@
 package com.redstat.plugin.commands;
 
+import com.redstat.plugin.config.ApiEndpoint;
 import com.redstat.plugin.config.ConfigManager;
 import com.redstat.plugin.ingest.IngestSender;
 import com.redstat.plugin.performance.PerformanceScheduler;
 import com.redstat.plugin.queue.EventQueue;
 import com.redstat.plugin.queue.HeartbeatQueue;
 import com.redstat.plugin.scheduler.Scheduler;
+import com.redstat.plugin.update.UpdateResult;
+import com.redstat.plugin.update.UpdateService;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
@@ -22,6 +25,7 @@ public final class RedstatCommand implements CommandExecutor {
 
     private static final String ADMIN = "redstat.admin";
     private static final String USE = "redstat.use";
+    private static final String UPDATE = "redstat.update";
     private static final String KEY_PATH = "api.key";
 
     private final ConfigManager config;
@@ -29,6 +33,7 @@ public final class RedstatCommand implements CommandExecutor {
     private final Plugin plugin;
     private final PerformanceScheduler performance;
     private final IngestSender ingestSender;
+    private final UpdateService updateService;
 
     public RedstatCommand(ConfigManager config, Scheduler scheduler, Plugin plugin) {
         this(config, scheduler, plugin, null);
@@ -41,11 +46,18 @@ public final class RedstatCommand implements CommandExecutor {
 
     public RedstatCommand(ConfigManager config, Scheduler scheduler, Plugin plugin,
                           PerformanceScheduler performance, IngestSender ingestSender) {
+        this(config, scheduler, plugin, performance, ingestSender, null);
+    }
+
+    public RedstatCommand(ConfigManager config, Scheduler scheduler, Plugin plugin,
+                          PerformanceScheduler performance, IngestSender ingestSender,
+                          UpdateService updateService) {
         this.config = config;
         this.scheduler = scheduler;
         this.plugin = plugin;
         this.performance = performance;
         this.ingestSender = ingestSender;
+        this.updateService = updateService;
     }
 
     @Override
@@ -60,6 +72,7 @@ public final class RedstatCommand implements CommandExecutor {
             case "status" -> status(sender);
             case "performance" -> performanceStatus(sender);
             case "dump" -> dump(sender);
+            case "update" -> update(sender);
             case "reload" -> reload(sender);
             case "help" -> usage(sender);
             default -> {
@@ -102,8 +115,8 @@ public final class RedstatCommand implements CommandExecutor {
         sender.sendMessage("  Queues: events=" + EventQueue.instance().size()
                 + ", heartbeats=" + HeartbeatQueue.instance().size()
                 + ", dropped=" + EventQueue.instance().droppedCount());
-        sender.sendMessage("  Config: base-url=" + config.getBaseUrl()
-                + ", batch-size=" + config.getBatchSize()
+        sender.sendMessage("  API endpoint: " + ApiEndpoint.BASE_URL + " (fixed)");
+        sender.sendMessage("  Config: batch-size=" + config.getBatchSize()
                 + ", flush-interval=" + config.getFlushIntervalSeconds() + "s");
         sender.sendMessage("  Config: max-attempts=" + config.getMaxAttempts()
                 + ", base-delay=" + config.getBaseDelayMs() + "ms"
@@ -176,6 +189,30 @@ public final class RedstatCommand implements CommandExecutor {
         }
     }
 
+    private void update(CommandSender sender) {
+        if (!sender.hasPermission(UPDATE) && !sender.hasPermission(ADMIN)) {
+            sender.sendMessage("You need the " + UPDATE + " permission to update the plugin.");
+            return;
+        }
+        if (updateService == null) {
+            sender.sendMessage("Redstat update is not available on this server.");
+            return;
+        }
+
+        // GitHub and the jar download are network I/O: never run them on the
+        // main/region tick thread. Progress messages are sent as they happen.
+        Runnable task = () -> {
+            UpdateResult result = updateService.update(
+                    message -> sender.sendMessage("Redstat update: " + message));
+            sender.sendMessage("Redstat update: " + result.message());
+        };
+        if (scheduler.isFolia()) {
+            CompletableFuture.runAsync(task);
+        } else {
+            scheduler.runAsync(task);
+        }
+    }
+
     private void reload(CommandSender sender) {
         if (!sender.hasPermission(ADMIN)) {
             sender.sendMessage("You need the " + ADMIN + " permission to reload configuration.");
@@ -192,6 +229,8 @@ public final class RedstatCommand implements CommandExecutor {
         sender.sendMessage("  /redstat status          - show status (" + USE + ")");
         sender.sendMessage("  /redstat performance     - show performance telemetry status (" + USE + ")");
         sender.sendMessage("  /redstat dump            - collect and send all telemetry now (" + USE + ")");
+        sender.sendMessage("  /redstat update          - check for and install the latest release ("
+                + UPDATE + "; restart required)");
         sender.sendMessage("  /redstat reload          - reload config (" + ADMIN + ")");
         sender.sendMessage("  /redstat help            - show this help");
     }

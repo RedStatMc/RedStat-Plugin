@@ -4,6 +4,10 @@ import com.redstat.plugin.config.ConfigManager;
 import com.redstat.plugin.queue.EventQueue;
 import com.redstat.plugin.queue.HeartbeatQueue;
 import com.redstat.plugin.scheduler.Scheduler;
+import com.redstat.plugin.update.FilePluginInstaller;
+import com.redstat.plugin.update.PluginJarValidator;
+import com.redstat.plugin.update.ReleaseInfo;
+import com.redstat.plugin.update.UpdateService;
 import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.plugin.Plugin;
@@ -12,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -30,18 +35,22 @@ class RedstatCommandTest {
     private RedstatCommand command;
     private CommandFakes.Sender sender;
     private CommandSender recipient;
+    private Plugin plugin;
+    private Scheduler scheduler;
 
     @BeforeEach
     void setUp() {
         config = new YamlConfiguration();
         plug = CommandFakes.plug(config, tempDir);
-        Plugin plugin = CommandFakes.plugin(plug);
+        plugin = CommandFakes.plugin(plug);
         manager = new ConfigManager(plugin);
         manager.load();
 
-        Scheduler foliaScheduler = new Scheduler() {
+        scheduler = new Scheduler() {
             @Override
             public void runAsync(Runnable task) {
+                // Tests use an inline executor so command output is deterministic.
+                task.run();
             }
 
             @Override
@@ -57,7 +66,7 @@ class RedstatCommandTest {
                 return true;
             }
         };
-        command = new RedstatCommand(manager, foliaScheduler, plugin);
+        command = new RedstatCommand(manager, scheduler, plugin);
         sender = new CommandFakes.Sender();
         recipient = CommandFakes.sender(sender);
     }
@@ -123,7 +132,8 @@ class RedstatCommandTest {
         assertTrue(out.contains("dropped=" + EventQueue.instance().droppedCount()));
         assertTrue(out.contains("batch-size=" + manager.getBatchSize()));
         assertTrue(out.contains("heartbeat-interval=" + manager.getHeartbeatIntervalSeconds() + "s"));
-        assertTrue(out.contains("base-url=" + manager.getBaseUrl()));
+        assertTrue(out.contains("API endpoint: https://api.redstats.pro (fixed)"));
+        assertFalse(out.contains("base-url="), "no configurable API URL may be advertised");
     }
 
     @Test
@@ -168,6 +178,60 @@ class RedstatCommandTest {
     }
 
     @Test
+    void updateRequiresAdminOrDedicatedPermission() {
+        sender.permit("redstat.use");
+
+        command.onCommand(recipient, null, "redstat", new String[]{"update"});
+
+        assertTrue(sender.text().contains("redstat.update"));
+        assertFalse(sender.text().contains("Checking GitHub"));
+    }
+
+    @Test
+    void updateCommandRunsTheServiceAndReportsAlreadyUpToDate() {
+        sender.permit("redstat.update");
+        Scheduler inlineBukkit = new Scheduler() {
+            @Override
+            public void runAsync(Runnable task) {
+                task.run();
+            }
+
+            @Override
+            public void runTimerAsync(Runnable task, long delayTicks, long periodTicks) {
+            }
+
+            @Override
+            public void runOnRegion(Runnable task) {
+                task.run();
+            }
+
+            @Override
+            public boolean isFolia() {
+                return false;
+            }
+        };
+        RedstatCommand updateCommand = new RedstatCommand(manager, inlineBukkit, plugin, null, null,
+                upToDateUpdateService());
+
+        updateCommand.onCommand(recipient, null, "redstat", new String[]{"update"});
+
+        String out = sender.text();
+        assertTrue(out.contains("Checking GitHub Releases"));
+        assertTrue(out.contains("already up to date (1.2.7)"));
+        assertFalse(out.contains("setkey"));
+    }
+
+    private UpdateService upToDateUpdateService() {
+        return new UpdateService("1.2.7", tempDir.resolve("redstat.jar"),
+                tempDir.resolve("update"), tempDir.resolve("backups"),
+                () -> new ReleaseInfo("v1.2.7", "1.2.7", null, false, false, List.of()),
+                (url, destination, maxBytes) -> {
+                    throw new AssertionError("up-to-date check must not download");
+                },
+                PluginJarValidator.redstat(), new FilePluginInstaller());
+    }
+
+    @Test
     void unknownSubcommandPrintsConciseUsage() {
         assertTrue(command.onCommand(recipient, null, "redstat", new String[]{"bogus"}));
 
@@ -190,6 +254,9 @@ class RedstatCommandTest {
         String out = sender.text();
         assertTrue(out.contains("setkey"));
         assertTrue(out.contains("status"));
+        assertTrue(out.contains("update"));
+        assertTrue(out.contains("redstat.update"));
+        assertTrue(out.contains("restart required"));
         assertTrue(out.contains("reload"));
         assertTrue(out.contains("redstat.admin"));
         assertTrue(out.contains("redstat.use"));

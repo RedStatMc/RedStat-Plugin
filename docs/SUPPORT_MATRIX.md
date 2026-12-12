@@ -84,8 +84,11 @@ Notes on the row set:
 
 Real-server runs were performed on **4 build rows**, using the shaded jar
 `redstat-1.0.0-all.jar` built locally from this branch. Each run accepted the
-EULA, set `api.key: rsk_test` and `api.base-url: http://127.0.0.1:9` (unreachable,
-so buffering is exercised), ran twice (stop + restart), issued `redstat status`
+EULA and set `api.key: rsk_test`; at the time the API URL was still configurable
+and was pointed at `http://127.0.0.1:9` (unreachable, so buffering is
+exercised). That key has since been removed and the endpoint is fixed at
+`https://api.redstats.pro`; see the README. Each run ran twice (stop + restart),
+issued `redstat status`
 from the console, and checked plugin enable, absence of Redstat `SEVERE`/stack
 traces, masked-key-only output and clean disable. Jars were pinned by build id
 and their SHA-256 verified against the Fill API before use.

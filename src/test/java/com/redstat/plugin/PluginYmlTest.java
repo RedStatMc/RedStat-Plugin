@@ -29,10 +29,15 @@ class PluginYmlTest {
         assertTrue(parsed.contains("commands.redstat"));
         assertTrue(parsed.getString("commands.redstat.description", "").length() > 0);
         assertTrue(parsed.getString("commands.redstat.usage", "").contains("status"));
+        assertTrue(parsed.getString("commands.redstat.usage", "").contains("update"));
 
         assertTrue(parsed.contains("permissions.redstat.admin"));
         assertEquals("op", parsed.getString("permissions.redstat.admin.default"));
         assertTrue(parsed.getBoolean("permissions.redstat.admin.children.redstat.use"));
+        assertTrue(parsed.getBoolean("permissions.redstat.admin.children.redstat.update"));
+
+        assertTrue(parsed.contains("permissions.redstat.update"));
+        assertEquals("op", parsed.getString("permissions.redstat.update.default"));
 
         assertTrue(parsed.contains("permissions.redstat.use"));
         assertTrue(parsed.getBoolean("permissions.redstat.use.default"));

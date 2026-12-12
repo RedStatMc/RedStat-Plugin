@@ -44,7 +44,6 @@ class IngestClientTest {
         config = new ConfigManager(PluginFakes.plugin(
                 new YamlConfiguration(), tempDir, new AtomicInteger()));
         config.load();
-        config.set("api.base-url", "https://ingest.example.test/");
         config.set("api.key", KEY);
         config.set("retry.max-attempts", 3);
         config.set("retry.base-delay-ms", 100L);
@@ -53,7 +52,7 @@ class IngestClientTest {
     }
 
     private IngestClient client() {
-        return new IngestClient(config.getBaseUrl(), config.getApiKey(), transport,
+        return new IngestClient(config.getApiKey(), transport,
                 new RetryPolicy(config.getMaxAttempts(), config.getBaseDelayMs(), sleeps::add),
                 capture.warnings());
     }
@@ -116,6 +115,8 @@ class IngestClientTest {
         assertTrue(client.sendEvents(List.of(event())));
         FakeTransport.Request request = transport.request(0);
         assertEquals("POST", request.method());
+        assertEquals("api.redstats.pro", request.url().getHost(),
+                "production telemetry must always use the fixed endpoint");
         assertEquals("/v1/ingest/events", request.url().getPath());
         assertEquals(config.getApiKey(), request.headers().get("X-API-Key"));
         assertEquals("application/json", request.headers().get("Content-Type"));

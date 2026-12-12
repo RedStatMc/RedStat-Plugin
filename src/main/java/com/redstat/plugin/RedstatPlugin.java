@@ -15,7 +15,14 @@ import com.redstat.plugin.queue.EventQueue;
 import com.redstat.plugin.scheduler.Scheduler;
 import com.redstat.plugin.scheduler.SchedulerFactory;
 import com.redstat.plugin.tasks.HeartbeatTask;
+import com.redstat.plugin.update.FilePluginInstaller;
+import com.redstat.plugin.update.GitHubReleaseClient;
+import com.redstat.plugin.update.JdkReleaseDownloader;
+import com.redstat.plugin.update.PluginJarValidator;
+import com.redstat.plugin.update.UpdateService;
 import org.bukkit.plugin.java.JavaPlugin;
+
+import java.nio.file.Path;
 
 /**
  * Plugin entry point. Owns shared services and the enable/disable lifecycle.
@@ -33,6 +40,7 @@ public final class RedstatPlugin extends JavaPlugin {
     private DiskBuffer diskBuffer;
     private IngestSender ingestSender;
     private PerformanceScheduler performanceScheduler;
+    private UpdateService updateService;
 
     @Override
     public void onEnable() {
@@ -58,8 +66,7 @@ public final class RedstatPlugin extends JavaPlugin {
         // AGENT B: create the ingest client/batcher and register its timer via
         // scheduler().runTimerAsync(...) here.
         RetryPolicy retry = new RetryPolicy(config.getMaxAttempts(), config.getBaseDelayMs());
-        ingestClient = new IngestClient(config.getBaseUrl(), config.getApiKey(),
-                new JdkHttpTransport(), retry, warnings);
+        ingestClient = new IngestClient(config.getApiKey(), new JdkHttpTransport(), retry, warnings);
         diskBuffer = new DiskBuffer(config.getMaxSizeMb(), warnings);
         ingestSender = new IngestSender(ingestClient, config, warnings, diskBuffer);
         diskBuffer.reload();
@@ -82,12 +89,30 @@ public final class RedstatPlugin extends JavaPlugin {
         performanceScheduler = new PerformanceScheduler(config, scheduler, warnings, ingestClient);
         performanceScheduler.start();
         // AGENT C: register /redstat commands, permissions and the heartbeat timer here.
-        getCommand("redstat").setExecutor(
-                new RedstatCommand(config, scheduler, this, performanceScheduler, ingestSender));
+        updateService = createUpdateService();
+        getCommand("redstat").setExecutor(new RedstatCommand(
+                config, scheduler, this, performanceScheduler, ingestSender, updateService));
         // 20 server ticks per second; clamp to >= 1 so the timer period stays valid.
         long heartbeatTicks = Math.max(1L, config.getHeartbeatIntervalSeconds() * 20L);
         scheduler.runTimerAsync(new HeartbeatTask(warnings), heartbeatTicks, heartbeatTicks);
         // AGENT D: install compatibility hooks/tests here.
+    }
+
+    private UpdateService createUpdateService() {
+        String version = getPluginMeta().getVersion();
+        String userAgent = "Redstat-Plugin/" + version
+                + " (+https://github.com/" + GitHubReleaseClient.REPOSITORY + ")";
+        Path dataFolder = getDataFolder().toPath();
+        Path pluginJar = getFile() == null ? null : getFile().toPath();
+        return new UpdateService(
+                version,
+                pluginJar,
+                dataFolder.resolve("update"),
+                dataFolder.resolve("backups"),
+                new GitHubReleaseClient(new JdkHttpTransport(), userAgent),
+                new JdkReleaseDownloader(userAgent),
+                PluginJarValidator.redstat(),
+                new FilePluginInstaller());
     }
 
     @Override
@@ -138,5 +163,10 @@ public final class RedstatPlugin extends JavaPlugin {
     /** Performance telemetry scheduler (may be absent during early startup). */
     public PerformanceScheduler performanceScheduler() {
         return performanceScheduler;
+    }
+
+    /** GitHub Releases updater used by {@code /redstat update}. */
+    public UpdateService updateService() {
+        return updateService;
     }
 }

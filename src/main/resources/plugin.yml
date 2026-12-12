@@ -9,8 +9,8 @@ website: https://redstatmc.com
 
 commands:
   redstat:
-    description: Manage Redstat telemetry (status, API key, reload).
-    usage: /<command> <status|performance|setkey|reload|help>
+    description: Manage Redstat telemetry (status, performance, API key, update, reload).
+    usage: /<command> <status|performance|setkey|dump|update|reload|help>
     aliases: [rs]
 
 permissions:
@@ -19,6 +19,10 @@ permissions:
     default: op
     children:
       redstat.use: true
+      redstat.update: true
+  redstat.update:
+    description: Allows /redstat update to download and install the latest plugin release.
+    default: op
   redstat.use:
-    description: Allows viewing Redstat status and help.
+    description: Allows viewing Redstat status, performance, dump and help.
     default: true
